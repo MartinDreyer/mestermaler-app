@@ -34,5 +34,8 @@
     "@capacitor/core": "^8.5.0",
     "@capacitor/ios": "^8.5.0",
     "@capacitor/splash-screen": "^8.0.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
   }
 }
