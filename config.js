@@ -33,6 +33,9 @@
 // ios/App/App/Info.plist / android/app/src/main/AndroidManifest.xml, which
 // needs a native rebuild (not just this file) to change.
 window.PNB_CONFIG = {
+  APP_NAME: 'Mindfill',
+  PRIVACY_POLICY_URL: 'https://martindreyer.github.io/pnb-app/privacy/',
+  SUPPORT_URL: 'https://martindreyer.github.io/pnb-app/support/',
   SUPABASE_URL: 'http://MacBook-Pro.local:54331',
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0',
   // LANG: 'en',

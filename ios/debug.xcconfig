@@ -1,1 +1,5 @@
 CAPACITOR_DEBUG = true
+
+// Release values (bundle ID, version, build number, display name, AdMob app ID,
+// device family, team) are generated from release.config.json by scripts/release.js.
+#include "App/mindfill.generated.xcconfig"

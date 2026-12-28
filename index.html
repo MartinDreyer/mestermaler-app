@@ -2105,6 +2105,9 @@
       <div class="menuHistorySubtitle" data-i18n="menuHistorySubtitle"></div>
       <div class="menuHistoryStrip" id="menuHistoryStrip"></div>
       <button type="button" class="menuArchiveBtn" id="menuArchiveBtn" data-i18n="menuArchiveButton"></button>
+      <!-- Always visible (App Store requirement): opens the privacy policy in the
+           system browser, in the UI's language. -->
+      <button type="button" class="privacyOptionsBtn" id="privacyPolicyBtn" data-i18n="privacyPolicyButton"></button>
       <!-- Revealed by admob.js only where the user's ad consent can be changed. -->
       <button type="button" class="privacyOptionsBtn" id="privacyOptionsBtn" data-i18n="privacyOptionsButton" hidden></button>
     </div>
@@ -2187,12 +2190,22 @@
     const SUPABASE_URL = window.PNB_CONFIG.SUPABASE_URL;
     const SUPABASE_KEY = window.PNB_CONFIG.SUPABASE_PUBLISHABLE_KEY || window.PNB_CONFIG.SUPABASE_ANON_KEY;
 
-    // UI language. Defaults to Danish; set window.PNB_CONFIG.LANG in config.js
-    // to switch (falls back to Danish if that language's file is missing).
-    // Translation strings live in i18n/<lang>.json, not hardcoded here, so
-    // adding a language later is just adding a new JSON file.
-    const LANG = (window.PNB_CONFIG && window.PNB_CONFIG.LANG) || 'da';
-    const FALLBACK_LANG = 'da';
+    // UI language: config.js's LANG if set (dev override), otherwise the
+    // device's preferred languages: the first Danish or English one wins, and
+    // anything else gets English. Info.plist declares both (CFBundleLocalizations)
+    // so iOS passes the matching preference to the web view. Translation strings
+    // live in i18n/<lang>.json; missing keys fall back to English.
+    const SUPPORTED_LANGS = ['da', 'en'];
+    function pickLanguage(preferred) {
+      for (const tag of preferred || []) {
+        const base = String(tag || '').toLowerCase().split('-')[0];
+        if (SUPPORTED_LANGS.includes(base)) return base;
+      }
+      return 'en';
+    }
+    const LANG = (window.PNB_CONFIG && window.PNB_CONFIG.LANG)
+      || pickLanguage(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]);
+    const FALLBACK_LANG = 'en';
     let I18N = {};
 
     // Toggle between the technical debug banner (development, the default)
@@ -4280,7 +4293,23 @@
     // staleness to worry about).
     let signalSkeletonReady = () => {};
 
+    function privacyPolicyUrl() {
+      const base = (window.PNB_CONFIG && window.PNB_CONFIG.PRIVACY_POLICY_URL) || '';
+      if (!base) return '';
+      return LANG === 'da' ? base.replace(/\/?$/, '/') + 'da/' : base;
+    }
+
+    // Capacitor opens a _blank link to another host in the system browser.
+    function wirePrivacyPolicyLink() {
+      const btn = document.getElementById('privacyPolicyBtn');
+      if (!btn) return;
+      const url = privacyPolicyUrl();
+      btn.hidden = !url;
+      btn.onclick = () => { if (url) window.open(url, '_blank'); };
+    }
+
     async function renderMenu() {
+      wirePrivacyPolicyLink();
       document.getElementById('menuOverlay').classList.add('show');
       showBannerIfReady();
 

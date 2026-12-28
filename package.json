@@ -4,12 +4,16 @@
   "description": "A browser-based \"paint by numbers\" app. A painting is divided into numbered regions; you pick a color number from the palette, then tap or click the matching regions to fill them in. Once every region is painted, the original artwork fades in as the finished result.",
   "main": "config.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "build:www": "rm -rf www && mkdir -p www && cp index.html config.js admob.js logo.png www/ && cp -r i18n www/i18n && cp -r museum www/museum",
-    "cap:sync": "npm run build:www && npx cap sync",
-    "build:www:prod": "npm run build:www && cp config.production.js www/config.js && node scripts/check-prod-config.js www/config.js",
-    "cap:sync:prod": "npm run build:www:prod && npx cap sync",
-    "ios:fresh": "scripts/ios-fresh.sh"
+    "test": "playwright test",
+    "build:www": "node scripts/release.js sync dev",
+    "cap:sync": "npm run cap:sync:dev",
+    "cap:sync:prod": "node scripts/release.js sync prod && npx cap sync ios",
+    "ios:fresh": "scripts/ios-fresh.sh",
+    "cap:sync:dev": "node scripts/release.js sync dev && npx cap sync",
+    "cap:sync:testflight": "node scripts/release.js sync testflight && npx cap sync ios",
+    "release:check": "node scripts/release.js check",
+    "pages": "node scripts/release.js pages",
+    "ios:archive:unsigned": "scripts/ios-archive.sh testflight unsigned"
   },
   "repository": {
     "type": "git",
