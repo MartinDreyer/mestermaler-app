@@ -15,7 +15,9 @@ on:
 
 jobs:
   upload:
-    runs-on: macos-26
+    # macos-26-intel: same macOS 26 image with Xcode 26.6 as default; the arm64
+    # macos-26 pool was repeatedly out of capacity (jobs never acquired).
+    runs-on: macos-26-intel
     timeout-minutes: 60
     environment: app-store
     steps:
