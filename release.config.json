@@ -1,0 +1,28 @@
+{
+  "$comment": "The single place for release values. npm run cap:sync:testflight / cap:sync:prod turn this into www/config.js, capacitor.config.json, ios/App/mindfill.generated.xcconfig (bundle ID, version, display name, AdMob app ID used by Info.plist) and the privacy/support pages in docs/. Replace every REPLACE_ME before a production build; scripts/release.js refuses the build until then. See OWNER_STEPS.md.",
+  "appName": "Mindfill",
+  "bundleId": "dk.deklogeugler.mindfill",
+  "version": "1.0.0",
+  "appleTeamId": "REPLACE_ME",
+  "publisher": {
+    "name": "De Kloge Ugler ApS",
+    "cvr": "REPLACE_ME",
+    "address": "REPLACE_ME",
+    "contactEmail": "REPLACE_ME"
+  },
+  "urls": {
+    "privacyPolicy": "https://martindreyer.github.io/pnb-app/privacy/",
+    "support": "https://martindreyer.github.io/pnb-app/support/"
+  },
+  "supabase": {
+    "url": "https://dbopqiysimwhiiknanmj.supabase.co",
+    "publishableKey": "sb_publishable_7HBt7EjbLBLMRKmnKRfeqg_wrYhC2p-"
+  },
+  "admob": {
+    "iosAppId": "REPLACE_ME",
+    "banner": "REPLACE_ME",
+    "interstitial": "REPLACE_ME",
+    "rewarded": "REPLACE_ME",
+    "hintRewardCount": 3
+  }
+}
