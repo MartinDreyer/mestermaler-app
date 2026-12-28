@@ -10,6 +10,7 @@
   "menuStatusInProgress": "I gang",
   "menuStatusNotStarted": "Ikke startet",
   "menuArchiveButton": "Gå til arkivet →",
+  "privacyOptionsButton": "Privatlivsvalg for annoncer",
   "archiveTitle": "Arkiv",
   "archiveSubtitle": "Et nyt billede tilføjes hver uge — vælg et tidligere billede herunder.",
   "archiveCloseLabel": "Luk arkivet",
@@ -57,5 +58,10 @@
   "errorLoadPuzzleFailed": "Kunne ikke indlæse aktivt billede ({{status}})",
   "errorLoadSvgFailed": "Kunne ikke indlæse SVG ({{status}}): {{url}}",
   "errorGenericProduction": "Vi beklager, der opstod en fejl. {{code}}",
-  "errorPopupCloseLabel": "OK"
+  "errorPopupCloseLabel": "OK",
+  "offlineTitle": "Ingen internetforbindelse",
+  "offlineMessage": "Mindfill kræver internetforbindelse for at hente nye billeder.",
+  "offlineMessageWithDownload": "Mindfill kræver internetforbindelse for at hente nye billeder. Du kan stadig åbne et billede, du har downloadet tidligere.",
+  "offlineUseDownloadedButton": "Åbn downloadet billede",
+  "offlineTryAgainLink": "Prøv igen"
 }

@@ -10,6 +10,7 @@
   "menuStatusInProgress": "In progress",
   "menuStatusNotStarted": "Not started",
   "menuArchiveButton": "Go to the archive →",
+  "privacyOptionsButton": "Ad privacy choices",
   "archiveTitle": "Archive",
   "archiveSubtitle": "A new painting is added every week — pick a past one below.",
   "archiveCloseLabel": "Close the archive",
@@ -57,5 +58,10 @@
   "errorLoadPuzzleFailed": "Failed to load active puzzle ({{status}})",
   "errorLoadSvgFailed": "Failed to load SVG ({{status}}): {{url}}",
   "errorGenericProduction": "We're sorry, there was an error. {{code}}",
-  "errorPopupCloseLabel": "OK"
+  "errorPopupCloseLabel": "OK",
+  "offlineTitle": "No internet connection",
+  "offlineMessage": "Mindfill needs an internet connection to load new paintings.",
+  "offlineMessageWithDownload": "Mindfill needs an internet connection to load new paintings. You can still open a painting you downloaded earlier.",
+  "offlineUseDownloadedButton": "Open downloaded painting",
+  "offlineTryAgainLink": "Try again"
 }
