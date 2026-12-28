@@ -145,3 +145,4 @@ new items to the end of the relevant section rather than inserting mid-list.
 - [ ] Owner steps 1–14 in OWNER_STEPS.md
 - [ ] Localize the tracking prompt (`NSUserTrackingUsageDescription`) into Danish with InfoPlist.strings
 - [ ] Generator: skip SMK images of a canvas's back ("verso") and photos with colour charts
+- [x] Superseded: `chore/ios-drop-local-network` is no longer needed; the release pipeline removed `NSLocalNetworkUsageDescription` and `scripts/release.js check` refuses it (2026-12-28)
