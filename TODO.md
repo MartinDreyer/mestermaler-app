@@ -131,3 +131,5 @@ new items to the end of the relevant section rather than inserting mid-list.
 - [ ] Merge generator PR #5, then generate about 20 puzzles into the hosted project: one active now, older ones backdated as the archive (handoff step 2.9)
 - [ ] Decide where the generator runs in production: a scheduled job on the Mac, or a small server; the admin panel has no login, so keep it off the internet (handoff step 2.8)
 - [ ] Open a PR for `chore/ios-drop-local-network` once the production config points at the hosted project
+- [ ] Fill in the real AdMob app ID and banner/interstitial/rewarded unit IDs in `config.production.js` (and the app ID in `Info.plist`'s `GADApplicationIdentifier`); `npm run cap:sync:prod` refuses to build until then
+- [ ] After the TestFlight build works against the hosted project, disable the legacy `anon`/`service_role` keys in the Supabase dashboard (Settings → API Keys) and recheck the app
