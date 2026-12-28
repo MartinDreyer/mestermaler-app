@@ -52,7 +52,7 @@ new items to the end of the relevant section rather than inserting mid-list.
 
 ## Next up
 
-- [ ] Fix `runDailyPreparation`/`/api/generate` crashing (`StorageApiError`, 413) when a chosen SMK painting's `image_native` exceeds the `puzzles` bucket's 50MiB limit (hit a real 413MB download on 2026-09-15) — either downscale the reference image before upload, raise the bucket limit, or skip oversized artworks up front
+- [x] Fix `runDailyPreparation`/`/api/generate` crashing (`StorageApiError`, 413) when a chosen SMK painting's `image_native` exceeds the `puzzles` bucket's 50MiB limit (hit a real 413MB download on 2026-09-15) — either downscale the reference image before upload, raise the bucket limit, or skip oversized artworks up front
 - [ ] Set `ANTHROPIC_API_KEY` in `paintbynumbersgenerator-master/backend/.env` to actually activate the AI painting-blurb enrichment (wired in but inactive without it — see `src/enrichment.ts`)
 - [ ] Backfill `ai_summary` for the current 20 prepared puzzles once a key is set — they were generated before the enrichment wiring landed, so none have a blurb yet; only #21 onward will pick it up automatically
 
@@ -128,3 +128,21 @@ new items to the end of the relevant section rather than inserting mid-list.
 
 - [ ] Publish a European regulations message for the real app ID in AdMob (Privacy & messaging); until then the live consent lookup fails and no ads show
 - [ ] Test the consent form on a real device
+- [ ] Merge generator PR #5, then generate about 20 puzzles into the hosted project: one active now, older ones backdated as the archive (handoff step 2.9)
+- [ ] Decide where the generator runs in production: a scheduled job on the Mac, or a small server; the admin panel has no login, so keep it off the internet (handoff step 2.8)
+- [ ] Open a PR for `chore/ios-drop-local-network` once the production config points at the hosted project
+- [ ] Fill in the real AdMob app ID and banner/interstitial/rewarded unit IDs in `config.production.js` (and the app ID in `Info.plist`'s `GADApplicationIdentifier`); `npm run cap:sync:prod` refuses to build until then
+- [ ] After the TestFlight build works against the hosted project, disable the legacy `anon`/`service_role` keys in the Supabase dashboard (Settings → API Keys) and recheck the app
+
+## Release 1.0 (added 2026-12-28, see OWNER_STEPS.md for the owner-only steps)
+
+- [x] One release config (`release.config.json`) generating web config, Info.plist values, Capacitor config and privacy/support pages, with a consistency check
+- [x] `npm run cap:sync:testflight` (hosted Supabase, test ads), `cap:sync:prod` refuses placeholders, unsigned Release archive
+- [x] iPad only, SKAdNetwork list, encryption key, no local network permission, device language (da/en, else en)
+- [x] WebKit iPad tests, generator tests, CI in all three repos, TestFlight upload on tag, approved migration deploys
+- [x] Weekly puzzle fill in GitHub Actions with alerts
+- [x] Privacy and support pages, store listing, App Privacy and age-rating answers, screenshots, contact sheet
+- [ ] Owner steps 1–14 in OWNER_STEPS.md
+- [ ] Localize the tracking prompt (`NSUserTrackingUsageDescription`) into Danish with InfoPlist.strings
+- [ ] Generator: skip SMK images of a canvas's back ("verso") and photos with colour charts
+- [x] Superseded: `chore/ios-drop-local-network` is no longer needed; the release pipeline removed `NSLocalNetworkUsageDescription` and `scripts/release.js check` refuses it (2026-12-28)

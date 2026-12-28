@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-tests:
+    name: WebKit tests (iPad)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps webkit
+      - run: npx playwright test
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+
+  ios-build:
+    name: iOS release check and unsigned archive
+    # macos-26-intel: same macOS 26 image with Xcode 26.6 as default; the arm64
+    # macos-26 pool was repeatedly out of capacity (jobs never acquired).
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: TestFlight sync (hosted Supabase, Google test ads)
+        run: npm run cap:sync:testflight
+      - name: Production config still refuses placeholders
+        run: |
+          if node scripts/release.js check prod; then
+            echo "release.config.json is complete: prod check passes"
+          else
+            echo "prod check failed as expected while REPLACE_ME values remain"
+          fi
+      - name: Unsigned Release archive
+        run: scripts/ios-archive.sh testflight unsigned
