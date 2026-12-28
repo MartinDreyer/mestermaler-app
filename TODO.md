@@ -128,3 +128,5 @@ new items to the end of the relevant section rather than inserting mid-list.
 
 - [ ] Publish a European regulations message for the real app ID in AdMob (Privacy & messaging); until then the live consent lookup fails and no ads show
 - [ ] Test the consent form on a real device
+- [ ] Fill in the real AdMob app ID and banner/interstitial/rewarded unit IDs in `config.production.js` (and the app ID in `Info.plist`'s `GADApplicationIdentifier`); `npm run cap:sync:prod` refuses to build until then
+- [ ] After the TestFlight build works against the hosted project, disable the legacy `anon`/`service_role` keys in the Supabase dashboard (Settings → API Keys) and recheck the app

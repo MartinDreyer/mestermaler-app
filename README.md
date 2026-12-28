@@ -51,4 +51,4 @@ From there:
 - **iOS**: `npx cap open ios` opens the Xcode project in `ios/`, then build/run from Xcode. Needs the full Xcode.app (not just Command Line Tools) and a valid Apple signing setup.
 - **Android**: `npx cap open android` opens the project in `android/` in Android Studio, then build/run from there. Needs the Android SDK (via Android Studio).
 
-Point `config.js`'s `SUPABASE_URL`/`SUPABASE_ANON_KEY` at a real hosted Supabase project before shipping — the checked-in values target `127.0.0.1`, which isn't reachable from a device/simulator on a different network than your dev machine.
+For a release build, run `npm run cap:sync:prod` instead: it ships `config.production.js` (the hosted Supabase project, `ENV: 'production'`, real AdMob IDs) and fails if the result still contains local URLs, development settings or test ad IDs. `config.js` stays the local development config.
