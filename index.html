@@ -886,7 +886,7 @@
     }
 
     .offlineUseDownloadedBtn,
-    .offlineQuitBtn {
+    .offlineTryAgainBtn {
       border: none;
       border-radius: 8px;
       font-size: 14px;
@@ -899,20 +899,9 @@
       color: #fff;
     }
 
-    .offlineQuitBtn {
+    .offlineTryAgainBtn {
       background: #eee;
       color: #1a1a1a;
-    }
-
-    .offlineTryAgainLink {
-      background: none;
-      border: none;
-      color: #666;
-      font-size: 13px;
-      text-decoration: underline;
-      cursor: pointer;
-      padding: 4px;
-      margin-top: 2px;
     }
 
     /* Zoom affordance: one-time animated hint + persistent controls */
@@ -1778,6 +1767,23 @@
       transform: translateZ(0);
     }
 
+    .privacyOptionsBtn {
+      display: block;
+      min-height: 44px;
+      margin: 8px auto 0;
+      padding: 8px 16px;
+      border: none;
+      background: none;
+      color: var(--text);
+      font: inherit;
+      font-size: 13px;
+      text-decoration: underline;
+      opacity: 0.8;
+      cursor: pointer;
+    }
+
+    .privacyOptionsBtn[hidden] { display: none; }
+
     .menuArchiveBtn:active {
       transform: translateY(1px);
     }
@@ -2063,8 +2069,7 @@
         <div class="offlineMessage" id="offlineMessageText"></div>
         <div class="offlineActions">
           <button class="offlineUseDownloadedBtn" id="offlineUseDownloadedBtn" type="button" data-i18n="offlineUseDownloadedButton" hidden></button>
-          <button class="offlineQuitBtn" id="offlineQuitBtn" type="button" data-i18n="offlineQuitButton"></button>
-          <button class="offlineTryAgainLink" id="offlineTryAgainBtn" type="button" data-i18n="offlineTryAgainLink"></button>
+          <button class="offlineTryAgainBtn" id="offlineTryAgainBtn" type="button" data-i18n="offlineTryAgainLink"></button>
         </div>
       </div>
     </div>
@@ -2100,6 +2105,8 @@
       <div class="menuHistorySubtitle" data-i18n="menuHistorySubtitle"></div>
       <div class="menuHistoryStrip" id="menuHistoryStrip"></div>
       <button type="button" class="menuArchiveBtn" id="menuArchiveBtn" data-i18n="menuArchiveButton"></button>
+      <!-- Revealed by admob.js only where the user's ad consent can be changed. -->
+      <button type="button" class="privacyOptionsBtn" id="privacyOptionsBtn" data-i18n="privacyOptionsButton" hidden></button>
     </div>
 
     <div class="archiveOverlay" id="archiveOverlay">
@@ -2411,7 +2418,7 @@
     // Blocking "no internet" screen, shown instead of the generic error
     // paths when boot() fails in a way that looks like lost connectivity —
     // see isNetworkFailure. Offers exactly what's actually possible offline:
-    // reopening a painting already saved on this device (if any), or quitting.
+    // reopening a painting already saved on this device (if any), or trying again.
     function showOfflineOverlay() {
       hideNativeSplash();
       const splashEl = document.getElementById('splashOverlay');
@@ -2429,26 +2436,7 @@
       overlay.classList.add('show');
     }
 
-    // Best-effort app exit — there's no @capacitor/app plugin in this project
-    // (see admob.js's guard pattern, mirrored here), so on native this is a
-    // no-op unless/until that plugin is added; on web, window.close() only
-    // works for windows script-opened, so it commonly no-ops too. Either way
-    // it degrades safely: worst case the button does nothing and the user
-    // backgrounds/closes the app themselves.
-    function quitApp() {
-      try {
-        const AppPlugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
-        if (AppPlugin && typeof AppPlugin.exitApp === 'function') {
-          AppPlugin.exitApp();
-          return;
-        }
-      } catch (_e) { /* ignore */ }
-      try { window.close(); } catch (_e) { /* ignore */ }
-    }
-
     function wireOfflineOverlay() {
-      const quitBtn = document.getElementById('offlineQuitBtn');
-      if (quitBtn) quitBtn.addEventListener('click', quitApp);
       const tryAgainBtn = document.getElementById('offlineTryAgainBtn');
       if (tryAgainBtn) tryAgainBtn.addEventListener('click', () => location.reload());
     }

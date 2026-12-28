@@ -116,3 +116,15 @@ new items to the end of the relevant section rather than inserting mid-list.
 - [x] Pin the revealed stack's vertical placement (`pinRevealedStack`) so the trivia plaque growing when its details land can't slide the finished painting up
 - [x] Make the revealed painting big again (largest on-ratio box fitting the wrap width and a 60dvh ceiling, was capped at 480px wide), fill the frame with no letterbox, and make the hero's 12px frame border actually apply over `.museumFrame`'s 8px
 - [x] Fix the last reveal jump (~20px at the end of the photo's fade, caught in `debug/jump.mov`): WebKit resolves `aspect-ratio` on a `content-box` element against width-minus-border, disagreeing with the flex automatic minimum that `.skeleton`'s `overflow: hidden` had been suppressing — carry the ratio on the border box, pin `min-height: 0`, and let `object-fit: cover` (`.finalImage.exact`) absorb the resulting border-sized ratio offset
+
+## Done (2026-12-28)
+
+- [x] Ask for GDPR ad consent through Google's UMP SDK before any ad request (`admob.js`), with an "Ad privacy choices" button on the menu for changing the answer later
+- [x] Remove the offline screen's "Quit" button (it did nothing on iOS); "Try again" is now a real button
+- [x] Drop `NSLocalNetworkUsageDescription` from `Info.plist`
+- [x] Fix `pnb-database`'s duplicate `paintings.used_at` migration, which stopped a fresh database from migrating
+
+## Before App Store release (added 2026-12-28)
+
+- [ ] Publish a European regulations message for the real app ID in AdMob (Privacy & messaging); until then the live consent lookup fails and no ads show
+- [ ] Test the consent form on a real device

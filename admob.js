@@ -65,15 +65,72 @@ window.PnbAdMob = (function () {
     document.documentElement.style.setProperty('--banner-h', reserved + 'px');
   }
 
-  async function init() {
-    if (!AdMobPlugin) return;
+  function isTestMode() {
+    return !!(window.PNB_CONFIG && window.PNB_CONFIG.ADMOB_TEST_MODE);
+  }
+
+  // Google's consent service needs the network, and the plugin call has no
+  // timeout of its own. Only this lookup is time-limited, never the form
+  // itself, since a user may take as long as they like to answer it.
+  const CONSENT_INFO_TIMEOUT_MS = 10000;
+
+  function requestConsentInfo() {
+    let timer;
+    const timeout = new Promise((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Consent info timed out')), CONSENT_INFO_TIMEOUT_MS);
+    });
+    return Promise.race([AdMobPlugin.requestConsentInfo(), timeout]).finally(() => clearTimeout(timer));
+  }
+
+  // GDPR consent via Google's UMP SDK (bundled with the plugin). Resolves to
+  // whether ads may be requested at all. The form's text and partner list are
+  // configured in the AdMob console (Privacy & messaging > European
+  // regulations); until a message is published there for the real app ID the
+  // lookup fails, and no live ads are shown.
+  async function gatherConsent() {
     try {
-      if (platform() === 'ios') await AdMobPlugin.requestTrackingAuthorization();
+      let info = await requestConsentInfo();
+      if (info.status === 'REQUIRED' && info.isConsentFormAvailable) {
+        info = await AdMobPlugin.showConsentForm();
+      }
+      if (info.privacyOptionsRequirementStatus === 'REQUIRED') showPrivacyOptionsEntry();
+      return !!info.canRequestAds;
     } catch (_e) {
-      // ATT prompt declined/unavailable — ads still show, just non-personalized.
+      // Unknown consent: request no live ads. Google's test app ID has no
+      // consent message to load, so test ads are still allowed through.
+      return isTestMode();
     }
+  }
+
+  // Users who were asked for consent must be able to change their answer
+  // later, so reveal the menu's (otherwise hidden) privacy choices button.
+  function showPrivacyOptionsEntry() {
+    const btn = document.getElementById('privacyOptionsBtn');
+    if (!btn) return;
+    btn.hidden = false;
+    btn.onclick = async () => {
+      try {
+        await AdMobPlugin.showPrivacyOptionsForm();
+        const info = await requestConsentInfo();
+        adsAllowed = Promise.resolve(!!info.canRequestAds);
+      } catch (_e) { /* form unavailable: the previous choice stands */ }
+    };
+  }
+
+  // Resolves once consent is settled. Every ad call below waits for it, so no
+  // ad can be requested before the user has answered.
+  let adsAllowed = Promise.resolve(false);
+
+  function init() {
+    if (AdMobPlugin) adsAllowed = setUp();
+    return adsAllowed;
+  }
+
+  async function setUp() {
     try {
-      await AdMobPlugin.initialize({ initializeForTesting: !!(window.PNB_CONFIG && window.PNB_CONFIG.ADMOB_TEST_MODE) });
+      // Must come first: the plugin's consent form has no view controller to
+      // present from until initialize() has run.
+      await AdMobPlugin.initialize({ initializeForTesting: isTestMode() });
       AdMobPlugin.addListener('bannerAdSizeChanged', (info) => {
         if (info && typeof info.height === 'number') setBannerHeight(info.height);
       });
@@ -82,8 +139,17 @@ window.PnbAdMob = (function () {
         setBannerHeight(0);
       });
     } catch (_e) {
-      // Ad SDK failed to initialize — leave --banner-h at its 0px default.
+      return false; // Ad SDK failed to initialize — run without ads.
     }
+    const allowed = await gatherConsent();
+    if (!allowed) return false;
+    try {
+      // After the GDPR form, the order Google recommends.
+      if (platform() === 'ios') await AdMobPlugin.requestTrackingAuthorization();
+    } catch (_e) {
+      // ATT prompt declined/unavailable — ads still show, just non-personalized.
+    }
+    return true;
   }
 
   async function showBanner() {
@@ -91,6 +157,7 @@ window.PnbAdMob = (function () {
     const adId = adUnitFor('banner');
     if (!adId) return;
     setBannerHeight(ESTIMATED_BANNER_H); // reserve space before the ad loads, avoiding a layout jump
+    if (!(await adsAllowed)) { setBannerHeight(0); return; }
     try {
       await AdMobPlugin.showBanner({
         adId,
@@ -117,7 +184,7 @@ window.PnbAdMob = (function () {
   async function showInterstitial(onDone) {
     const done = () => { try { onDone(); } catch (_e) { /* caller's problem, not ours */ } };
     const adId = AdMobPlugin && adUnitFor('interstitial');
-    if (!AdMobPlugin || !adId) { done(); return; }
+    if (!AdMobPlugin || !adId || !(await adsAllowed)) { done(); return; }
     let settled = false;
     let watchdog;
     let dismissHandle, failHandle;
@@ -144,7 +211,7 @@ window.PnbAdMob = (function () {
     const noReward = () => { try { onNoReward(); } catch (_e) { /* caller's problem, not ours */ } };
     const earned = () => { try { onEarned(); } catch (_e) { /* caller's problem, not ours */ } };
     const adId = AdMobPlugin && adUnitFor('rewarded');
-    if (!AdMobPlugin || !adId) { noReward(); return; }
+    if (!AdMobPlugin || !adId || !(await adsAllowed)) { noReward(); return; }
     let settled = false;
     let watchdog;
     let rewarded = false;
