@@ -35,7 +35,7 @@ User access Full access.
 ## 5. App Store Connect API key (for the TestFlight workflow)
 
 1. **Users and Access → Integrations → App Store Connect API → Team Keys → +**: name
-   `GitHub Actions`, access **App Manager** → Generate → download `AuthKey_XXXX.p8`
+   `GitHub Actions`, access **Admin** (needed for cloud-managed signing; App Manager fails with "Cloud signing permission error") → Generate → download `AuthKey_XXXX.p8`
    (only possible once). Note the **Key ID** and the **Issuer ID** shown above the list.
 2. Add them to pnb-app's secrets:
    ```
