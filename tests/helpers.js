@@ -43,7 +43,7 @@ function schedule(now) {
 async function setUp(page, state = {}) {
   const testMode = !state.adConsent; // consent tests use "real" (fake) IDs like production
   const config = {
-    APP_NAME: 'Mindfill', PRIVACY_POLICY_URL: PRIVACY_URL, SUPPORT_URL: 'https://example.test/support/',
+    APP_NAME: 'MesterMaler', PRIVACY_POLICY_URL: PRIVACY_URL, SUPPORT_URL: 'https://example.test/support/',
     SUPABASE_URL: SUPABASE, SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test', ENV: 'production', LANG: state.lang,
     ADMOB_TEST_MODE: testMode,
     ADMOB_APP_ID: { ios: 'ca-app-pub-1111111111111111~2222222222' },

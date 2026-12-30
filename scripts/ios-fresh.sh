@@ -56,6 +56,6 @@ if ! xcrun devicectl device process launch --device "$UDID" dk.pnb.app; then
 Launch was blocked by the OS — normal right after a fresh install with a
 free Apple ID (personal team) signing profile. On the device:
   Settings -> General -> VPN & Device Management -> trust the developer
-  certificate, then open Mindfill from the home screen.
+  certificate, then open MesterMaler from the home screen.
 EOF
 fi

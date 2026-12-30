@@ -1,6 +1,6 @@
 {
-  "appId": "dk.deklogeugler.mindfill",
-  "appName": "Mindfill",
+  "appId": "dk.deklogeugler.mestermaler",
+  "appName": "MesterMaler",
   "webDir": "www",
   "backgroundColor": "#16231AFF",
   "plugins": {

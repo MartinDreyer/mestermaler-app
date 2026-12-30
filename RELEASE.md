@@ -1,4 +1,4 @@
-# Releasing Mindfill
+# Releasing MesterMaler
 
 How the release machinery works, and what to do when something goes wrong. The one-time
 setup (accounts, keys, values to paste) is in [OWNER_STEPS.md](OWNER_STEPS.md).

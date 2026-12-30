@@ -8,7 +8,7 @@ set -euo pipefail
 PROFILE="${1:?profile: testflight or prod}"
 MODE="${2:?mode: unsigned or upload}"
 cd "$(dirname "$0")/.."
-ARCHIVE="build/Mindfill-${PROFILE}.xcarchive"
+ARCHIVE="build/MesterMaler-${PROFILE}.xcarchive"
 rm -rf "$ARCHIVE"
 node scripts/release.js check "$PROFILE"
 
