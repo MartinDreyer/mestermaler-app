@@ -1,6 +1,6 @@
 {
-  "appTitle": "Mindfill",
-  "menuTitle": "Mindfill",
+  "appTitle": "MesterMaler",
+  "menuTitle": "MesterMaler",
   "menuTodayTitle": "Aktivt billede",
   "menuHistoryTitle": "Tidligere billeder",
   "menuHistorySubtitle": "Et nyt billede tilføjes hver uge.",
@@ -61,8 +61,8 @@
   "errorGenericProduction": "Vi beklager, der opstod en fejl. {{code}}",
   "errorPopupCloseLabel": "OK",
   "offlineTitle": "Ingen internetforbindelse",
-  "offlineMessage": "Mindfill kræver internetforbindelse for at hente nye billeder.",
-  "offlineMessageWithDownload": "Mindfill kræver internetforbindelse for at hente nye billeder. Du kan stadig åbne et billede, du har downloadet tidligere.",
+  "offlineMessage": "MesterMaler kræver internetforbindelse for at hente nye billeder.",
+  "offlineMessageWithDownload": "MesterMaler kræver internetforbindelse for at hente nye billeder. Du kan stadig åbne et billede, du har downloadet tidligere.",
   "offlineUseDownloadedButton": "Åbn downloadet billede",
   "offlineTryAgainLink": "Prøv igen"
 }

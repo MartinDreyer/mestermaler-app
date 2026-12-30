@@ -57,7 +57,7 @@ new items to the end of the relevant section rather than inserting mid-list.
 - [ ] Backfill `ai_summary` for the current 20 prepared puzzles once a key is set — they were generated before the enrichment wiring landed, so none have a blurb yet; only #21 onward will pick it up automatically
 
 - [ ] Refresh Android's `mipmap-*/ic_launcher*.png` launcher icons (still the default Capacitor placeholder)
-- [ ] Enroll in the paid Apple Developer Program so the app can actually be uploaded to TestFlight
+- [x] Enroll in the paid Apple Developer Program so the app can actually be uploaded to TestFlight
 - [ ] Add a completion timer (start on first paint, stop when the puzzle is finished)
 - [ ] Switch control-panel SMK browsing (search/random candidate lists) to `image_thumbnail` instead of `image_native`; keep `image_native` only for the painting actually chosen for generation
 - [ ] Move puzzle-prep scheduling off the Node process's `setInterval` onto a real cron/scheduler, so it runs reliably regardless of whether the control panel server is up
@@ -146,3 +146,5 @@ new items to the end of the relevant section rather than inserting mid-list.
 - [ ] Localize the tracking prompt (`NSUserTrackingUsageDescription`) into Danish with InfoPlist.strings
 - [ ] Generator: skip SMK images of a canvas's back ("verso") and photos with colour charts
 - [x] Superseded: `chore/ios-drop-local-network` is no longer needed; the release pipeline removed `NSLocalNetworkUsageDescription` and `scripts/release.js check` refuses it (2026-12-28)
+- [x] Rename the app to "MesterMaler" (2026-12-30), bundle ID `dk.deklogeugler.mestermaler`, SKU `mestermaler-ios`
+- [ ] Regenerate the App Store screenshots with the MesterMaler wordmark (`node scripts/screenshots.js` timed out on 2026-12-30 waiting for the archive grid; menu thumbnails hadn't loaded)

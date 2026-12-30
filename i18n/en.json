@@ -1,6 +1,6 @@
 {
-  "appTitle": "Mindfill",
-  "menuTitle": "Mindfill",
+  "appTitle": "MesterMaler",
+  "menuTitle": "MesterMaler",
   "menuTodayTitle": "Active painting",
   "menuHistoryTitle": "Past paintings",
   "menuHistorySubtitle": "A new painting is added every week.",
@@ -61,8 +61,8 @@
   "errorGenericProduction": "We're sorry, there was an error. {{code}}",
   "errorPopupCloseLabel": "OK",
   "offlineTitle": "No internet connection",
-  "offlineMessage": "Mindfill needs an internet connection to load new paintings.",
-  "offlineMessageWithDownload": "Mindfill needs an internet connection to load new paintings. You can still open a painting you downloaded earlier.",
+  "offlineMessage": "MesterMaler needs an internet connection to load new paintings.",
+  "offlineMessageWithDownload": "MesterMaler needs an internet connection to load new paintings. You can still open a painting you downloaded earlier.",
   "offlineUseDownloadedButton": "Open downloaded painting",
   "offlineTryAgainLink": "Try again"
 }

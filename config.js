@@ -33,7 +33,7 @@
 // ios/App/App/Info.plist / android/app/src/main/AndroidManifest.xml, which
 // needs a native rebuild (not just this file) to change.
 window.PNB_CONFIG = {
-  APP_NAME: 'Mindfill',
+  APP_NAME: 'MesterMaler',
   PRIVACY_POLICY_URL: 'https://martindreyer.github.io/pnb-app/privacy/',
   SUPPORT_URL: 'https://martindreyer.github.io/pnb-app/support/',
   SUPABASE_URL: 'http://MacBook-Pro.local:54331',

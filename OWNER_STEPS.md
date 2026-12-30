@@ -1,4 +1,4 @@
-# Owner steps for Mindfill 1.0
+# Owner steps for MesterMaler 1.0
 
 Only the steps that need your accounts, money, approval or a real device, in order.
 Everything else is built and tested. Values you paste go in **one file,
@@ -8,7 +8,7 @@ what is still missing.
 
 ## 1. Decide the name (optional)
 
-The app is "Mindfill". To change it: `appName` in `release.config.json`, plus the logo text
+The app is "MesterMaler". To change it: `appName` in `release.config.json`, plus the logo text
 in `index.html` (`menuTitle` and `splashTitle`: `brandMind` + `brandFill`). The check fails
 until both agree. Check the name is free when creating the app (step 4).
 
@@ -17,7 +17,7 @@ until both agree. Check the name is free when creating the app (step 4).
 1. https://developer.apple.com/account → **Membership details** → copy the **Team ID**
    (10 characters) → `release.config.json` → `appleTeamId`.
 2. **Certificates, Identifiers & Profiles → Identifiers → +** → App IDs → App →
-   Description `Mindfill`, Bundle ID **Explicit** `dk.deklogeugler.mindfill` → Continue → Register.
+   Description `MesterMaler`, Bundle ID **Explicit** `dk.deklogeugler.mestermaler` → Continue → Register.
    (No extra capabilities needed.)
 
 ## 3. Publisher details for the privacy and support pages
@@ -28,8 +28,8 @@ and commit `docs/`.
 
 ## 4. App Store Connect: create the app
 
-https://appstoreconnect.apple.com → **Apps → + → New App**: Platform iOS, Name `Mindfill`,
-Primary language English (UK), Bundle ID `dk.deklogeugler.mindfill`, SKU `mindfill-ios`,
+https://appstoreconnect.apple.com → **Apps → + → New App**: Platform iOS, Name `MesterMaler`,
+Primary language English (UK), Bundle ID `dk.deklogeugler.mestermaler`, SKU `mestermaler-ios`,
 User access Full access.
 
 ## 5. App Store Connect API key (for the TestFlight workflow)
@@ -73,12 +73,12 @@ Run the device test list (step 14).
 ## 9. AdMob
 
 https://apps.admob.com:
-1. **Apps → Add app** → iOS → "listed on a supported app store?" **No** → name `Mindfill`.
+1. **Apps → Add app** → iOS → "listed on a supported app store?" **No** → name `MesterMaler`.
    Copy the **App ID** (`ca-app-pub-…~…`) → `release.config.json` → `admob.iosAppId`.
 2. **Ad units → Add ad unit** three times: **Banner**, **Interstitial**, **Rewarded**
    (reward: 3, item `hints`). Copy each ID (`ca-app-pub-…/…`) → `admob.banner`,
    `admob.interstitial`, `admob.rewarded`.
-3. **Privacy & messaging → European regulations → Create message** → app Mindfill,
+3. **Privacy & messaging → European regulations → Create message** → app MesterMaler,
    languages Danish and English, include the "Manage options" button → **Publish**.
    Until this exists, the live app shows no ads.
 4. Optional: **Privacy & messaging → IDFA explainer** message (shown before Apple's prompt).
