@@ -148,3 +148,5 @@ new items to the end of the relevant section rather than inserting mid-list.
 - [x] Superseded: `chore/ios-drop-local-network` is no longer needed; the release pipeline removed `NSLocalNetworkUsageDescription` and `scripts/release.js check` refuses it (2026-12-28)
 - [x] Rename the app to "MesterMaler" (2026-12-30), bundle ID `dk.deklogeugler.mestermaler`, SKU `mestermaler-ios`
 - [ ] Regenerate the App Store screenshots with the MesterMaler wordmark (`node scripts/screenshots.js` timed out on 2026-12-30 waiting for the archive grid; menu thumbnails hadn't loaded)
+- [x] TestFlight workflow: archive unsigned and sign only at export (cloud-managed distribution certificate), so CI needs no development certificate or registered device (2026-12-30)
+- [ ] Revoke the orphaned Apple Development certificate the first CI run created (developer portal → Certificates)

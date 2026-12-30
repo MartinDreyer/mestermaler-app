@@ -31,7 +31,11 @@ fi
 TEAM=$(node -e 'console.log(require("./release.config.json").appleTeamId)')
 AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
 
-xcodebuild "${COMMON[@]}" archive "${AUTH[@]}" CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM="$TEAM" | tail -n 20
+# Archive unsigned and let -exportArchive do all the signing (cloud-managed
+# Apple Distribution certificate + App Store profile, created via the API key).
+# Signing the archive itself would need an Apple Development certificate, whose
+# private key is lost with each throwaway CI machine, and a registered device.
+xcodebuild "${COMMON[@]}" archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="$TEAM" | tail -n 20
 node scripts/release.js verify-archive "$ARCHIVE" "$PROFILE"
 
 cat > build/ExportOptions.plist <<PLIST
