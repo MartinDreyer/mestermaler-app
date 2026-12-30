@@ -4,10 +4,16 @@
 #   scripts/ios-archive.sh <testflight|prod> upload     sign with an App Store Connect API key and upload to TestFlight
 # "upload" needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH (path to the .p8 file),
 # and appleTeamId in release.config.json. Run npm run cap:sync:<profile> first.
+# "prod upload" works only from the version tag's GitHub Actions run (testflight.yml).
 set -euo pipefail
 PROFILE="${1:?profile: testflight or prod}"
 MODE="${2:?mode: unsigned or upload}"
 cd "$(dirname "$0")/.."
+VERSION=$(node -p 'require("./release.config.json").version')
+if [ "$PROFILE/$MODE" = prod/upload ] && [ "${GITHUB_REF_TYPE:-}/${GITHUB_REF_NAME:-}" != "tag/v$VERSION" ]; then
+  echo "✖ Production builds are uploaded only by pushing the tag v$VERSION. See RELEASE.md." >&2
+  exit 1
+fi
 ARCHIVE="build/MesterMaler-${PROFILE}.xcarchive"
 rm -rf "$ARCHIVE"
 node scripts/release.js check "$PROFILE"
@@ -24,7 +30,7 @@ if [ "$MODE" != upload ]; then echo "unknown mode $MODE" >&2; exit 2; fi
 missing=()
 for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH; do [ -n "${!v:-}" ] || missing+=("$v"); done
 if [ ${#missing[@]} -gt 0 ]; then
-  echo "✖ Cannot sign and upload: missing ${missing[*]}. See OWNER_STEPS.md (App Store Connect API key)." >&2
+  echo "✖ Cannot sign and upload: missing ${missing[*]}. See RELEASE.md, Rotate keys." >&2
   exit 1
 fi
 [ -f "$ASC_KEY_PATH" ] || { echo "✖ ASC_KEY_PATH does not point to a .p8 file" >&2; exit 1; }
@@ -60,5 +66,13 @@ cat > build/ExportOptions.plist <<PLIST
   <key>uploadSymbols</key><true/>
 </dict></plist>
 PLIST
-xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist build/ExportOptions.plist -exportPath build/export "${AUTH[@]}" | tail -n 20
+xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist build/ExportOptions.plist -exportPath build/export "${AUTH[@]}" > build/export.log 2>&1 || {
+  tail -n 40 build/export.log
+  # Apple closes a version once it has been released.
+  if grep -qiE '90062|90186|train version|must contain a higher version' build/export.log; then
+    echo "::error title=Version already released::Apple accepts no more builds for $VERSION. Raise version in release.config.json and merge again."
+  fi
+  exit 1
+}
+tail -n 20 build/export.log
 echo "✔ Uploaded to App Store Connect. It appears in TestFlight after Apple's processing."
