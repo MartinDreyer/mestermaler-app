@@ -9,7 +9,7 @@ never write a secret, your IP address or your login email in a file.
 ## A. Database secrets
 
 Set the three secrets for *Hosted migrations*, following
-[One-time setup](https://github.com/MartinDreyer/pnb-database#one-time-setup) in the pnb-database README.
+[One-time setup](https://github.com/MartinDreyer/mestermaler-db#one-time-setup) in the mestermaler-db README.
 Then run **Show pending** once. It should say that nothing is pending.
 
 ## B. The generator on Cloudflare
@@ -23,7 +23,7 @@ The Cloudflare account is the personal one (Gmail address).
    both on Account level: **Workers Scripts: Edit** and **Containers: Edit**. Nothing else.
 3. **Add the secrets** (one command for each):
    ```
-   gh secret set NAME --env cloudflare --repo MartinDreyer/paintbynumbersgenerator-master
+   gh secret set NAME --env cloudflare --repo MartinDreyer/mestermaler-generator
    ```
    | NAME | Value |
    |---|---|
@@ -42,13 +42,13 @@ The Cloudflare account is the personal one (Gmail address).
    schedule. In a private window without a login, it doesn't open. The first start can take a few minutes.
 7. **Move the weekly fill:**
    ```
-   gh variable set PUZZLE_FILL_HOST --body cloudflare --repo MartinDreyer/paintbynumbersgenerator-master
+   gh variable set PUZZLE_FILL_HOST --body cloudflare --repo MartinDreyer/mestermaler-generator
    ```
    Then run *Deploy to Cloudflare* again, because the Worker reads this when it's deployed. The next
    Monday, check that *Weekly puzzle fill* in GitHub is green. To go back, delete the variable and deploy again.
 8. **Deploy automatically** after every merge to `main` from now on:
    ```
-   gh variable set CLOUDFLARE_AUTO_DEPLOY --body true --repo MartinDreyer/paintbynumbersgenerator-master
+   gh variable set CLOUDFLARE_AUTO_DEPLOY --body true --repo MartinDreyer/mestermaler-generator
    ```
 
 ## C. App Store release
@@ -110,7 +110,7 @@ Do this after part B. Cloudflare can only serve the subdomain if it runs the DNS
 8. Add **Zone → Workers Routes: Edit** and **Zone → Zone: Read** for `deklogeugler.dk` to the API token,
    delete any `mestermaler` record in Cloudflare's DNS, and switch the panel over:
    ```
-   gh variable set CLOUDFLARE_CUSTOM_DOMAIN --body mestermaler.deklogeugler.dk --repo MartinDreyer/paintbynumbersgenerator-master
+   gh variable set CLOUDFLARE_CUSTOM_DOMAIN --body mestermaler.deklogeugler.dk --repo MartinDreyer/mestermaler-generator
    ```
    Then run *Deploy to Cloudflare*. The `workers.dev` address stops working, and the login from part B covers
    the new one. Check both. To go back, delete the variable and deploy again.

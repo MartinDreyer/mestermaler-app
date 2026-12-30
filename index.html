@@ -2513,7 +2513,7 @@
         palette: puzzlesRow.palette, // [{num, rgb: [r,g,b]}, ...] — same shape the UI already expects
         svgUrl: storagePublicUrl(puzzlesRow.svg_storage_path),
         referenceImageUrl: storagePublicUrl(puzzlesRow.reference_png_storage_path),
-        // CSS aspect-ratio value, e.g. "3780 / 2888" — see pnb-database's
+        // CSS aspect-ratio value, e.g. "3780 / 2888" — see mestermaler-db's
         // puzzle_reference_dimensions migration. null on puzzles published
         // before that column existed (reference_width/height are 0), so a
         // loading/reveal placeholder falls back to a generic guess instead
@@ -2523,7 +2523,7 @@
         artist: puzzlesRow.paintings ? puzzlesRow.paintings.artist : '',
         smkObjectNumber: puzzlesRow.paintings ? puzzlesRow.paintings.smk_object_number : '',
         // Set only when the generator backend's optional AI-enrichment step (web
-        // search + LLM, see paintbynumbersgenerator-master/backend/src/enrichment.ts)
+        // search + LLM, see mestermaler-generator/backend/src/enrichment.ts)
         // ran successfully for this painting — null/absent just means the trivia panel
         // skips that section (see renderTriviaPanel).
         aiSummary: puzzlesRow.paintings ? puzzlesRow.paintings.ai_summary : null,
@@ -2533,7 +2533,7 @@
     const PUZZLE_FIELDS = 'id,palette,svg_storage_path,reference_png_storage_path,reference_width,reference_height,paintings(title,artist,smk_object_number,ai_summary)';
 
     // --- Offline fallback cache -------------------------------------------
-    // The app is otherwise fully dependent on pnb-database being reachable —
+    // The app is otherwise fully dependent on mestermaler-db being reachable —
     // no network (airplane mode, DB down) previously meant a hard failure on
     // every boot, even to reopen a puzzle already painted on this device.
     // These helpers persist the last-known-good data locally so a boot with
@@ -2601,7 +2601,7 @@
     }
 
     // The "current puzzle" is whichever rotation_schedule row's active_from/active_until
-    // window contains right now (see pnb-database's schema docs). RLS on the anon key
+    // window contains right now (see mestermaler-db's schema docs). RLS on the anon key
     // only ever exposes published puzzles. Falls back to the last successfully
     // fetched active puzzle (see the offline cache above) if the network is
     // down — meaning a puzzle published while offline just won't show up
@@ -2705,7 +2705,7 @@
           // why the full reference photo (~19MB) is deliberately avoided here. No
           // fallback to reference_png_storage_path when the thumbnail hasn't been
           // generated yet (empty string, not null, is what an ungenerated column
-          // currently holds — see pnb-database): falling back silently defeats the
+          // currently holds — see mestermaler-db): falling back silently defeats the
           // whole point of this column and was confirmed to reproduce the exact
           // real-device rendering crash this comment warns about, multiplied by
           // every history/archive item on screen at once. setMenuThumb treats a
@@ -3553,7 +3553,7 @@
       panel.appendChild(artist);
 
       // AI-researched blurb: generated once server-side when the painting was first
-      // pulled (see paintbynumbersgenerator-master/backend/src/enrichment.ts), stored
+      // pulled (see mestermaler-generator/backend/src/enrichment.ts), stored
       // on the painting row — no network call needed here, and no "loading" state,
       // unlike the trivia fetch below. Always paired with a disclaimer, since it can
       // be wrong.
