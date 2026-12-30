@@ -5,9 +5,9 @@ a puzzle, then open the app. Clone the three repos next to each other:
 
 ```
 work/
-├── pnb-app/
-├── pnb-database/
-└── paintbynumbersgenerator-master/
+├── mestermaler-app/
+├── mestermaler-db/
+└── mestermaler-generator/
 ```
 
 You need Docker Desktop, the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started)
@@ -16,18 +16,18 @@ You need Docker Desktop, the [Supabase CLI](https://supabase.com/docs/guides/loc
 ## 1. Supabase
 
 ```
-cd pnb-database
+cd mestermaler-db
 supabase start     # the first run downloads images
 supabase status    # prints the URL and keys
 ```
 
 Ports, and how to work with the schema, are in the
-[pnb-database README](https://github.com/MartinDreyer/pnb-database#readme).
+[mestermaler-db README](https://github.com/MartinDreyer/mestermaler-db#readme).
 
 ## 2. The generator
 
 ```
-cd paintbynumbersgenerator-master/backend
+cd mestermaler-generator/backend
 npm ci
 cp .env.example .env.local     # first time only
 ```
@@ -46,7 +46,7 @@ preparation now* does all of that with a random painting.
 ## 3. The app
 
 ```
-cd pnb-app
+cd mestermaler-app
 npm install
 python3 -m http.server 5173    # then open http://127.0.0.1:5173/index.html
 ```

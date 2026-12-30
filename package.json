@@ -1,5 +1,5 @@
 {
-  "name": "pnb-app",
+  "name": "mestermaler-app",
   "version": "1.0.0",
   "description": "A browser-based \"paint by numbers\" app. A painting is divided into numbered regions; you pick a color number from the palette, then tap or click the matching regions to fill them in. Once every region is painted, the original artwork fades in as the finished result.",
   "main": "config.js",
@@ -17,16 +17,16 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/MartinDreyer/pnb-app.git"
+    "url": "git+https://github.com/MartinDreyer/mestermaler-app.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "bugs": {
-    "url": "https://github.com/MartinDreyer/pnb-app/issues"
+    "url": "https://github.com/MartinDreyer/mestermaler-app/issues"
   },
-  "homepage": "https://github.com/MartinDreyer/pnb-app#readme",
+  "homepage": "https://github.com/MartinDreyer/mestermaler-app#readme",
   "dependencies": {
     "@capacitor-community/admob": "^8.1.0",
     "@capacitor/android": "^8.5.0",
