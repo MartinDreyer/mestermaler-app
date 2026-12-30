@@ -150,3 +150,4 @@ new items to the end of the relevant section rather than inserting mid-list.
 - [ ] Regenerate the App Store screenshots with the MesterMaler wordmark (`node scripts/screenshots.js` timed out on 2026-12-30 waiting for the archive grid; menu thumbnails hadn't loaded)
 - [x] TestFlight workflow: archive unsigned and sign only at export (cloud-managed distribution certificate), so CI needs no development certificate or registered device (2026-12-30)
 - [ ] Revoke the orphaned Apple Development certificate the first CI run created (developer portal → Certificates)
+- [x] TestFlight upload: strip the broken leftover signatures from Google's prebuilt frameworks before export (App Store Connect error 90035), API key role Admin in OWNER_STEPS.md (2026-12-30)

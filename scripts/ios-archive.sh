@@ -37,6 +37,16 @@ AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenti
 # private key is lost with each throwaway CI machine, and a registered device.
 xcodebuild "${COMMON[@]}" archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="$TEAM" | tail -n 20
 node scripts/release.js verify-archive "$ARCHIVE" "$PROFILE"
+# Google's prebuilt frameworks (GoogleMobileAds, UserMessagingPlatform) arrive
+# signed; the unsigned build strips them, leaving a broken ad-hoc signature that
+# -exportArchive keeps and App Store Connect rejects (90035). Remove it, so they
+# are signed at export like the frameworks built from source.
+for fw in "$ARCHIVE"/Products/Applications/App.app/Frameworks/*.framework; do
+  if codesign -d "$fw" >/dev/null 2>&1; then
+    codesign --remove-signature "$fw"
+    echo "removed leftover signature: $(basename "$fw")"
+  fi
+done
 
 cat > build/ExportOptions.plist <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
