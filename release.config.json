@@ -11,8 +11,8 @@
     "contactEmail": "martin@deklogeugler.dk"
   },
   "urls": {
-    "privacyPolicy": "https://martindreyer.github.io/pnb-app/privacy/",
-    "support": "https://martindreyer.github.io/pnb-app/support/"
+    "privacyPolicy": "https://martindreyer.github.io/mestermaler-app/privacy/",
+    "support": "https://martindreyer.github.io/mestermaler-app/support/"
   },
   "supabase": {
     "url": "https://dbopqiysimwhiiknanmj.supabase.co",

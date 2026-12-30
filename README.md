@@ -12,9 +12,9 @@ It is one web page (`index.html`, plain HTML, CSS and JavaScript) wrapped as an 
 
 | Repo | What it does |
 |---|---|
-| **pnb-app** (this one) | The app. Reads the current painting from the database. Also holds the shared docs for all three repos. |
-| [pnb-database](https://github.com/MartinDreyer/pnb-database) | The Supabase project: tables, access rules, file storage. |
-| [paintbynumbersgenerator-master](https://github.com/MartinDreyer/paintbynumbersgenerator-master) | Turns SMK paintings into puzzles and keeps the weekly schedule filled. |
+| **mestermaler-app** (this one) | The app. Reads the current painting from the database. Also holds the shared docs for all three repos. |
+| [mestermaler-db](https://github.com/MartinDreyer/mestermaler-db) | The Supabase project: tables, access rules, file storage. |
+| [mestermaler-generator](https://github.com/MartinDreyer/mestermaler-generator) | Turns SMK paintings into puzzles and keeps the weekly schedule filled. |
 
 ## Run it
 

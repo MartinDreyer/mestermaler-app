@@ -12,9 +12,9 @@ the app.
 
 | Repo | A merge to `main` | By hand |
 |---|---|---|
-| pnb-app | CI, then a TestFlight build with test ads (skipped if only Markdown changed) | A production build, by pushing a version tag |
+| mestermaler-app | CI, then a TestFlight build with test ads (skipped if only Markdown changed) | A production build, by pushing a version tag |
 | Generator | CI, then a Cloudflare deploy once that is [switched on](OWNER_STEPS.md#b-the-generator-on-cloudflare) | *Deploy to Cloudflare* |
-| pnb-database | CI only | *Hosted migrations*: [show pending, or apply after approval](https://github.com/MartinDreyer/pnb-database#hosted-migrations) |
+| mestermaler-db | CI only | *Hosted migrations*: [show pending, or apply after approval](https://github.com/MartinDreyer/mestermaler-db#hosted-migrations) |
 
 CI tests the app in WebKit and builds an unsigned iOS archive, tests the generator on a throwaway Supabase
 and builds its Docker image, and applies every migration to an empty database.
@@ -80,23 +80,23 @@ You get a `schedule-alert` issue in the generator repo (and GitHub's failure ema
    - **The workflow didn't run at all:** GitHub disables schedules in forks by default and in
      public repos idle for 60 days. The workflow re-enables itself each run; if it is shown
      as disabled, click *Enable workflow* (Actions → Weekly puzzle fill), then run it.
-3. From your Mac instead: `cd paintbynumbersgenerator-master/backend && npm ci && npm run fill`
+3. From your Mac instead: `cd mestermaler-generator/backend && npm ci && npm run fill`
    (uses `backend/.env`, i.e. the hosted project). It exits non-zero until the schedule is healthy.
 4. Close the issue when a run is green.
 
-Check what the app sees at any time: `node scripts/verify-content.js` in pnb-app.
+Check what the app sees at any time: `node scripts/verify-content.js` in mestermaler-app.
 
 ## Rotate keys
 
 | Key | Where it lives | How to rotate |
 |---|---|---|
-| Supabase **secret** key (`sb_secret_…`) | `SUPABASE_SECRET_KEY` in the generator's `backend/.env` and its GitHub environments `hosted-supabase` and `cloudflare` | Supabase → Project Settings → API Keys → create a new secret key; `gh secret set SUPABASE_SECRET_KEY --env hosted-supabase --repo MartinDreyer/paintbynumbersgenerator-master` (paste it), and the same with `--env cloudflare`; update `backend/.env`; run *Weekly puzzle fill* and *Deploy to Cloudflare*; then delete the old key |
+| Supabase **secret** key (`sb_secret_…`) | `SUPABASE_SECRET_KEY` in the generator's `backend/.env` and its GitHub environments `hosted-supabase` and `cloudflare` | Supabase → Project Settings → API Keys → create a new secret key; `gh secret set SUPABASE_SECRET_KEY --env hosted-supabase --repo MartinDreyer/mestermaler-generator` (paste it), and the same with `--env cloudflare`; update `backend/.env`; run *Weekly puzzle fill* and *Deploy to Cloudflare*; then delete the old key |
 | Supabase **publishable** key (`sb_publishable_…`) | `release.config.json` (ships in the app) | Create a new one, put it in `release.config.json`, release a new app version, and delete the old key only after most users have updated (old builds stop loading puzzles) |
-| Supabase database password | pnb-database → Environments → `production` → `SUPABASE_DB_PASSWORD` | Project Settings → Database → Reset database password, then update the secret |
-| Supabase access token | pnb-database → `production` → `SUPABASE_ACCESS_TOKEN` | supabase.com/dashboard/account/tokens → generate new, update the secret, revoke the old |
-| Read-only database user | pnb-database → `production-read` → `SUPABASE_READONLY_DB_URL` | In the SQL editor: `alter role migration_reader password '…'`, then update the secret |
+| Supabase database password | mestermaler-db → Environments → `production` → `SUPABASE_DB_PASSWORD` | Project Settings → Database → Reset database password, then update the secret |
+| Supabase access token | mestermaler-db → `production` → `SUPABASE_ACCESS_TOKEN` | supabase.com/dashboard/account/tokens → generate new, update the secret, revoke the old |
+| Read-only database user | mestermaler-db → `production-read` → `SUPABASE_READONLY_DB_URL` | In the SQL editor: `alter role migration_reader password '…'`, then update the secret |
 | Cloudflare API token | generator → `cloudflare` → `CLOUDFLARE_API_TOKEN` | Cloudflare → Manage account → Account API tokens → Roll, then update the secret |
-| App Store Connect API key | pnb-app → Settings → Secrets → `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` | App Store Connect → Users and Access → Integrations → generate a new team key with the **Admin** role (signing fails with less), update the three secrets, revoke the old key |
+| App Store Connect API key | mestermaler-app → Settings → Secrets → `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` | App Store Connect → Users and Access → Integrations → generate a new team key with the **Admin** role (signing fails with less), update the three secrets, revoke the old key |
 | Anthropic API key (optional) | generator `hosted-supabase` and `cloudflare` → `ANTHROPIC_API_KEY`, `backend/.env` | console.anthropic.com → API keys → create new, update, delete old |
 
 If a secret is ever committed or printed somewhere public, rotate it immediately. The repos are public.

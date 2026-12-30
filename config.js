@@ -1,4 +1,4 @@
-// Supabase connection for local dev, matching pnb-database's supabase/config.toml.
+// Supabase connection for local dev, matching mestermaler-db's supabase/config.toml.
 // The anon key is a public key by design (Supabase's RLS is what actually protects data),
 // safe to ship in client JS — swap SUPABASE_URL/SUPABASE_ANON_KEY per environment when
 // deploying against a hosted Supabase project instead of the local stack.
@@ -34,8 +34,8 @@
 // needs a native rebuild (not just this file) to change.
 window.PNB_CONFIG = {
   APP_NAME: 'MesterMaler',
-  PRIVACY_POLICY_URL: 'https://martindreyer.github.io/pnb-app/privacy/',
-  SUPPORT_URL: 'https://martindreyer.github.io/pnb-app/support/',
+  PRIVACY_POLICY_URL: 'https://martindreyer.github.io/mestermaler-app/privacy/',
+  SUPPORT_URL: 'https://martindreyer.github.io/mestermaler-app/support/',
   SUPABASE_URL: 'http://MacBook-Pro.local:54331',
   SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0',
   // LANG: 'en',

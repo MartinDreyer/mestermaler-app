@@ -1,6 +1,6 @@
 # TODO
 
-Open work for all three repos: this app, `pnb-database` and the generator. Delete a line when it ships.
+Open work for all three repos: this app, `mestermaler-db` and the generator. Delete a line when it ships.
 Steps only the owner can do are in [OWNER_STEPS.md](OWNER_STEPS.md). Ideas without a decision are in
 [ROADMAP.md](ROADMAP.md).
 
