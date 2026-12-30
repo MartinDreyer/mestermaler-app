@@ -1,5 +1,3 @@
-__pycache__/
-*.pyc
 .DS_Store
 
 # Working/reference files dropped in ad hoc (design inspiration, one-off

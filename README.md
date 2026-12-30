@@ -1,54 +1,46 @@
-# Paint by Numbers
+# MesterMaler
 
-A browser-based "paint by numbers" app. A painting is divided into numbered regions; you pick a color number from the palette, then tap or click the matching regions to fill them in. Once every region is painted, the original artwork fades in as the finished result.
+A paint-by-numbers game for the iPad, built around paintings from SMK, the National Gallery
+of Denmark. Each painting is divided into numbered regions. You pick a colour, tap the regions
+with that number, and when the last one is filled the original painting appears with facts about
+it. A new painting comes every week, and earlier ones stay in the archive.
 
-Puzzles come from a companion generator that pulls Danish paintings from the [SMK open API](https://api.smk.dk) — the app itself always shows whichever puzzle is currently active, no picking required.
+It is one web page (`index.html`, plain HTML, CSS and JavaScript) wrapped as an iOS app with
+[Capacitor](https://capacitorjs.com).
 
-## Running it
+## The three repos
 
-`index.html` loads its assets with `fetch()`, so it needs to be served over http(s) — opening it directly as a `file://` URL will not work. It also needs a running Supabase backend with a currently-active published puzzle (see `pnb-database`'s README for local setup, and `paintbynumbersgenerator-master/backend` for the control panel that publishes puzzles).
+| Repo | What it does |
+|---|---|
+| **pnb-app** (this one) | The app. Reads the current painting from the database. Also holds the shared docs for all three repos. |
+| [pnb-database](https://github.com/MartinDreyer/pnb-database) | The Supabase project: tables, access rules, file storage. |
+| [paintbynumbersgenerator-master](https://github.com/MartinDreyer/paintbynumbersgenerator-master) | Turns SMK paintings into puzzles and keeps the weekly schedule filled. |
 
-From the repo root, start a simple local server:
+## Run it
 
-```
-python -m http.server 5173
-```
-
-Then open:
-
-```
-http://127.0.0.1:5173/index.html
-```
-
-`config.js` points the app at Supabase; the checked-in version targets the local dev stack.
-
-## How to use it
-
-1. **Today's puzzle loads automatically** — the title/artist show in the top bar.
-2. **Pick a color** — the palette strip at the bottom of the screen shows numbered color swatches. Tap a swatch to select it; the selected swatch is highlighted and shown in the "Selected" label.
-3. **Paint a region** — tap or click a region in the painting. If its number matches the selected swatch, it fills in with that color. If it doesn't match, nothing happens — pick the correct number and try again.
-4. **Track progress** — each swatch shows a `painted/total` counter for that color. A swatch disappears from the palette once all of its regions are filled.
-5. **Zoom and pan** — pinch to zoom (touch) or scroll/drag with the mouse (desktop) to get into tight spots.
-6. **Finish** — once every region is painted, the palette hides and the full-color original painting fades in.
-7. **Cheat** — the last swatch in the palette, labeled `CHEAT`, instantly fills in all remaining unpainted regions with their correct colors, useful for previewing or skipping ahead.
-
-## Adding a painting
-
-New puzzles aren't added here — generate and publish them from the control panel in `paintbynumbersgenerator-master/backend`, which writes them into `pnb-database`. This app just displays whatever's currently active in the rotation schedule.
-
-## Mobile app (iOS/Android)
-
-This same app is packaged for iOS/Android via [Capacitor](https://capacitorjs.com) — the native shells load the exact same `index.html`/`config.js`, no separate mobile codebase.
+The app needs a Supabase with an active puzzle. [DEV_SETUP.md](DEV_SETUP.md) sets up all three
+repos on your machine. After that:
 
 ```
-npm install         # installs @capacitor/core, @capacitor/cli, @capacitor/ios, @capacitor/android
-npm run cap:sync    # copies index.html/config.js/logo.png into www/, then `cap sync` into ios/ and android/
+python3 -m http.server 5173      # then open http://127.0.0.1:5173/index.html
+npm test                         # WebKit tests at iPad size, no Supabase needed
 ```
 
-`npm run cap:sync` needs to be re-run any time `index.html`/`config.js`/`logo.png` change, so the native projects (`ios/`, `android/`) pick up the update — `www/` is a generated build folder (gitignored), not something to edit directly.
+## Change it and ship it
 
-From there:
-- **iOS**: `npx cap open ios` opens the Xcode project in `ios/`, then build/run from Xcode. Needs the full Xcode.app (not just Command Line Tools) and a valid Apple signing setup.
-- **Android**: `npx cap open android` opens the project in `android/` in Android Studio, then build/run from there. Needs the Android SDK (via Android Studio).
+Every change goes feature branch → pull request to `develop` → pull request from `develop` to
+`main`. GitHub refuses anything else in all three repos, also for urgent fixes. A merge to `main`
+in this repo uploads a TestFlight build with test ads. Production builds are made only by a version
+tag. See [RELEASE.md](RELEASE.md).
 
-For a release build, run `npm run cap:sync:prod` instead: it ships `config.production.js` (the hosted Supabase project, `ENV: 'production'`, real AdMob IDs) and fails if the result still contains local URLs, development settings or test ad IDs. `config.js` stays the local development config.
+## Docs
+
+| File | For |
+|---|---|
+| [DEV_SETUP.md](DEV_SETUP.md) | Running everything locally |
+| [RELEASE.md](RELEASE.md) | How each repo ships, rolling back, failed weekly runs, rotating keys |
+| [OWNER_STEPS.md](OWNER_STEPS.md) | What only the owner can do, and hasn't done yet |
+| [IPAD_QA_CHECKLIST.md](IPAD_QA_CHECKLIST.md) | Checking a build by hand on an iPad |
+| [PERFORMANCE.md](PERFORMANCE.md) | Measuring startup time |
+| [TODO.md](TODO.md), [ROADMAP.md](ROADMAP.md) | Open work and direction, for all three repos |
+| [release/](release/app-store-listing.md) | App Store texts and answers, and the review of the paintings |

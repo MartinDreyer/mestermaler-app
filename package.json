@@ -17,16 +17,16 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Beus007/pnb-app.git"
+    "url": "git+https://github.com/MartinDreyer/pnb-app.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "bugs": {
-    "url": "https://github.com/Beus007/pnb-app/issues"
+    "url": "https://github.com/MartinDreyer/pnb-app/issues"
   },
-  "homepage": "https://github.com/Beus007/pnb-app#readme",
+  "homepage": "https://github.com/MartinDreyer/pnb-app#readme",
   "dependencies": {
     "@capacitor-community/admob": "^8.1.0",
     "@capacitor/android": "^8.5.0",
