@@ -1,146 +1,116 @@
-# Owner steps for MesterMaler 1.0
+# Owner steps
 
-Only the steps that need your accounts, money, approval or a real device, in order.
-Everything else is built and tested. Values you paste go in **one file,
-`release.config.json`**, unless a step names a GitHub secret. After editing it, run
-`npm run pages` and commit, and the build (`node scripts/release.js check prod`) tells you
-what is still missing.
+What only the owner can do, because it needs an account, money, an approval or a real device. Delete a
+step when it's done. How releases work in general is in [RELEASE.md](RELEASE.md).
 
-## 1. Decide the name (optional)
+Commands marked `gh` ask for the value, so it never ends up in your shell history. The repos are public:
+never write a secret, your IP address or your login email in a file.
 
-The app is "MesterMaler". To change it: `appName` in `release.config.json`, plus the logo text
-in `index.html` (`menuTitle` and `splashTitle`: `brandMind` + `brandFill`). The check fails
-until both agree. Check the name is free when creating the app (step 4).
+## A. Database secrets
 
-## 2. Apple Developer: team ID and bundle ID
+Set the three secrets for *Hosted migrations*, following
+[One-time setup](https://github.com/MartinDreyer/pnb-database#one-time-setup) in the pnb-database README.
+Then run **Show pending** once. It should say that nothing is pending.
 
-1. https://developer.apple.com/account → **Membership details** → copy the **Team ID**
-   (10 characters) → `release.config.json` → `appleTeamId`.
-2. **Certificates, Identifiers & Profiles → Identifiers → +** → App IDs → App →
-   Description `MesterMaler`, Bundle ID **Explicit** `dk.deklogeugler.mestermaler` → Continue → Register.
-   (No extra capabilities needed.)
+## B. The generator on Cloudflare
 
-## 3. Publisher details for the privacy and support pages
+Until step 7, GitHub keeps filling the weekly schedule, so there's no rush and nothing breaks halfway.
+The Cloudflare account is the personal one (Gmail address).
 
-In `release.config.json` → `publisher`: `cvr`, `address` (one line, e.g.
-`Street 1, 1234 City, Denmark`) and `contactEmail` (shown publicly). Then `npm run pages`
-and commit `docs/`.
-
-## 4. App Store Connect: create the app
-
-https://appstoreconnect.apple.com → **Apps → + → New App**: Platform iOS, Name `MesterMaler`,
-Primary language English (UK), Bundle ID `dk.deklogeugler.mestermaler`, SKU `mestermaler-ios`,
-User access Full access.
-
-## 5. App Store Connect API key (for the TestFlight workflow)
-
-1. **Users and Access → Integrations → App Store Connect API → Team Keys → +**: name
-   `GitHub Actions`, access **Admin** (needed for cloud-managed signing; App Manager fails with "Cloud signing permission error") → Generate → download `AuthKey_XXXX.p8`
-   (only possible once). Note the **Key ID** and the **Issuer ID** shown above the list.
-2. Add them to pnb-app's secrets:
+1. **Enable Workers Paid** ($5 a month): Cloudflare dashboard → Workers & Pages → Plans. The container
+   needs it. If you've never opened Workers before, also choose your `workers.dev` name there.
+2. **Create the API token:** Manage account → Account API tokens → Create Token → custom. Permissions,
+   both on Account level: **Workers Scripts: Edit** and **Containers: Edit**. Nothing else.
+3. **Add the secrets** (one command for each):
    ```
-   gh secret set ASC_KEY_ID --repo MartinDreyer/pnb-app        # paste the Key ID
-   gh secret set ASC_ISSUER_ID --repo MartinDreyer/pnb-app     # paste the Issuer ID
-   gh secret set ASC_KEY_P8 --repo MartinDreyer/pnb-app < ~/Downloads/AuthKey_XXXX.p8
+   gh secret set NAME --env cloudflare --repo MartinDreyer/paintbynumbersgenerator-master
    ```
-   Then delete the downloaded `.p8` or keep it somewhere private.
+   | NAME | Value |
+   |---|---|
+   | `CLOUDFLARE_API_TOKEN` | The token from step 2 |
+   | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard → Workers & Pages → Account ID |
+   | `ADMIN_EMAIL` | The address you'll log in to the panel with |
+   | `SUPABASE_URL` | `supabase.url` in `release.config.json` |
+   | `SUPABASE_SECRET_KEY` | Supabase → Project Settings → API Keys: create a new secret key just for this |
+   | `ANTHROPIC_API_KEY` | Optional: turns on the AI-written painting texts |
+4. **Deploy:** generator repo → Actions → *Deploy to Cloudflare* → Run workflow, on `main`. Afterwards
+   the address answers "The panel is closed": that's correct until step 5.
+5. **Set up the login:** Cloudflare dashboard → Workers & Pages → `mestermaler-generator` → **Access** →
+   *Protect this Worker behind Access* → **All traffic**. If asked, set up Zero Trust first and choose
+   the Free plan. As policy, choose your Cloudflare account, or make one that allows only your address.
+6. **Check it:** the panel opens after you log in with the `ADMIN_EMAIL` address, and it lists the
+   schedule. In a private window without a login, it doesn't open. The first start can take a few minutes.
+7. **Move the weekly fill:**
+   ```
+   gh variable set PUZZLE_FILL_HOST --body cloudflare --repo MartinDreyer/paintbynumbersgenerator-master
+   ```
+   Then run *Deploy to Cloudflare* again, because the Worker reads this when it's deployed. The next
+   Monday, check that *Weekly puzzle fill* in GitHub is green. To go back, delete the variable and deploy again.
+8. **Deploy automatically** after every merge to `main` from now on:
+   ```
+   gh variable set CLOUDFLARE_AUTO_DEPLOY --body true --repo MartinDreyer/paintbynumbersgenerator-master
+   ```
 
-## 6. EU trader status
+## C. App Store release
 
-App Store Connect → **Business → Agreements, Tax, and Banking → Compliance → Digital
-Services Act** → declare **Trader**, with the company's phone and email (shown publicly
-in the EU). Verification can take days to weeks, so do it early. The Free Apps agreement
-is accepted automatically; no paid-apps agreement is needed for 1.0.
+1. **EU trader status**, early, because it can take weeks: App Store Connect → Business → Compliance →
+   Digital Services Act → Trader. The company's phone and email become public in the EU.
+2. **AdMob** (https://apps.admob.com):
+   - Add an iOS app, "not listed yet", named MesterMaler. Put its App ID in `release.config.json` →
+     `admob.iosAppId`.
+   - Add three ad units: banner, interstitial, and rewarded (reward 3 `hints`). Put their IDs in
+     `admob.banner`, `admob.interstitial` and `admob.rewarded`.
+   - Privacy & messaging → European regulations → create a message in Danish and English with the
+     "Manage options" button, and publish it. Without it the live app shows no ads.
+   - Fill in the payment profile for De Kloge Ugler ApS.
+3. **Review the paintings** in `release/contact-sheet.jpg` with
+   [content-review.md](release/content-review.md). The age rating answers assume #8, #9 and #12 stay.
+4. **Test on the iPad** with a TestFlight build: [IPAD_QA_CHECKLIST.md](IPAD_QA_CHECKLIST.md).
+5. **Make the production build:** see [RELEASE.md](RELEASE.md#a-production-release).
+6. **Fill in App Store Connect** → the app → 1.0, in English (UK) and Danish:
+   - Texts from `release/app-store-listing.json`, screenshots from `release/screenshots/`.
+   - Privacy, age rating, category and content rights from
+     [app-store-listing.md](release/app-store-listing.md).
+   - Price: free. Review information: no sign-in, and `reviewNotes` from the listing file.
+   - Choose the build → Add for Review → Submit.
 
-## 7. Publish the privacy and support pages
+## D. Tidying up
 
-pnb-app on GitHub → **Settings → Pages** → Source **Deploy from a branch**, Branch `main`,
-folder `/docs` → Save. After a minute, check both open:
-https://martindreyer.github.io/pnb-app/privacy/ and https://martindreyer.github.io/pnb-app/support/
-(Danish versions at `…/privacy/da/` and `…/support/da/`). If you use other URLs, put them
-in `release.config.json` → `urls`.
+- Generator repo → **Watch → Custom → Issues**, so `schedule-alert` issues reach you.
+- Apple developer portal → Certificates: revoke the leftover *Apple Development* certificate that the first
+  GitHub build made.
+- Supabase → Project Settings → API Keys: disable the old `anon` and `service_role` keys once the
+  TestFlight build works. Nothing uses them.
+- Optional: Supabase Pro, for daily backups and so the project is never paused.
 
-## 8. First TestFlight build (Google's test ads, works before AdMob)
+## E. Optional: the panel on mestermaler.deklogeugler.dk
 
-```
-git switch main && git pull
-git tag v1.0.0-testflight.1 && git push fork v1.0.0-testflight.1
-```
-Watch pnb-app → Actions → TestFlight upload. When the build shows in App Store Connect →
-TestFlight, add yourself under **Internal Testing** and install it with the TestFlight app.
-Run the device test list (step 14).
+Do this after part B. Cloudflare can only serve the subdomain if it runs the DNS for all of
+`deklogeugler.dk`, which is with Dandomain today. The domain itself can stay registered where it is, but
+**the website and email depend on every record being copied**.
 
-## 9. AdMob
-
-https://apps.admob.com:
-1. **Apps → Add app** → iOS → "listed on a supported app store?" **No** → name `MesterMaler`.
-   Copy the **App ID** (`ca-app-pub-…~…`) → `release.config.json` → `admob.iosAppId`.
-2. **Ad units → Add ad unit** three times: **Banner**, **Interstitial**, **Rewarded**
-   (reward: 3, item `hints`). Copy each ID (`ca-app-pub-…/…`) → `admob.banner`,
-   `admob.interstitial`, `admob.rewarded`.
-3. **Privacy & messaging → European regulations → Create message** → app MesterMaler,
-   languages Danish and English, include the "Manage options" button → **Publish**.
-   Until this exists, the live app shows no ads.
-4. Optional: **Privacy & messaging → IDFA explainer** message (shown before Apple's prompt).
-5. Payments: complete the payment profile (business, De Kloge Ugler ApS, bank account).
-
-Never tap your own live ads. Use TestFlight builds with test ads for testing.
-
-## 10. Supabase deploy secrets (for migrations)
-
-pnb-database on GitHub → **Settings → Environments → production → Add secret**:
-- `SUPABASE_ACCESS_TOKEN`: https://supabase.com/dashboard/account/tokens → Generate new token.
-- `SUPABASE_DB_PASSWORD`: the database password from when the project was created (or reset
-  it under Project Settings → Database).
-The `SUPABASE_PROJECT_REF` variable is already set. Each migration deploy then waits for
-you to click **Review deployments → Approve** on the run.
-
-## 11. Alerts and optional AI texts
-
-- GitHub → paintbynumbersgenerator-master → **Watch → Custom → Issues**, so `schedule-alert`
-  issues reach you (they are also assigned to you).
-- Optional AI painting blurbs: `gh secret set ANTHROPIC_API_KEY --env hosted-supabase --repo MartinDreyer/paintbynumbersgenerator-master`.
-  Review the texts before launch if you do.
-
-## 12. Review the paintings
-
-Open `release/contact-sheet.jpg` and `release/content-review.md`. Replace any you don't want
-(how: content-review.md). The age-rating answers in `release/app-store-listing.md` assume
-#8, #9 and #12 stay.
-
-## 13. Production build and submission
-
-1. `node scripts/release.js check prod` must pass (all `REPLACE_ME` filled), then commit and merge.
-2. `git tag v1.0.0 && git push fork v1.0.0`, and wait for the build in TestFlight. Test it (step 14).
-3. App Store Connect → the app → **1.0 Prepare for Submission**, for English (UK) and Danish:
-   subtitle, promotional text, description, keywords from `release/app-store-listing.json`
-   (`node scripts/check-listing.js` prints the lengths); screenshots from
-   `release/screenshots/en` and `release/screenshots/da` (13-inch iPad display).
-4. **App Information:** category Games → Puzzle, privacy policy URL and support URL from
-   `release.config.json`, content rights, age rating (answers in `release/app-store-listing.md`).
-5. **App Privacy:** the answers in `release/app-store-listing.md` → Publish.
-6. **Pricing and Availability:** Free.
-7. **App Review Information:** no sign-in required; paste `reviewNotes` from the listing
-   file; your contact details.
-8. Choose the build → **Add for Review → Submit**.
-
-Optional at launch: upgrade Supabase to Pro (daily backups, never paused). After the
-TestFlight build works, disable the legacy `anon`/`service_role` keys (Supabase → Project
-Settings → API Keys).
-
-## 14. Real-device test list (iPad, TestFlight build)
-
-Run `IPAD_QA_CHECKLIST.md` (it says 5 hints; the app gives 3 plus rewarded ads), and:
-
-- [ ] Fresh install (delete the app first), in Denmark/EEA: Google's consent form appears first, then Apple's tracking prompt, then ads. Test once accepting and once refusing.
-- [ ] Menu → **Ad privacy choices** reopens the consent form.
-- [ ] Menu → **Privacy policy** opens the right page in Safari, in the device language.
-- [ ] Device language Danish → Danish UI; English → English; e.g. German → English.
-- [ ] Airplane mode on first launch → offline screen; turn it off → **Try again** recovers.
-- [ ] Complete a painting (Hint, then the last region) → interstitial (test ad) → reveal of the original and the SMK facts.
-- [ ] Back to the menu: thumbnails are painted, not blank; progress status is right.
-- [ ] Archive: older paintings open and save progress separately.
-- [ ] Rewarded ad for extra hints works; hint count goes up by 3.
-- [ ] Rotate portrait/landscape on the menu and in a painting.
-- [ ] On a network other than home Wi-Fi (e.g. mobile hotspot): today's painting loads.
-- [ ] Production build only: real ads show after consent; never tap them.
+1. In Dandomain, export or write down **every** DNS record: A/AAAA/CNAME (including `www` and the wildcard
+   `*`), MX, and TXT (SPF, DMARC, DKIM such as `…_domainkey`, and verification codes).
+2. Cloudflare → Domains → Onboard a domain → `deklogeugler.dk` → Free plan. Compare the scanned records
+   with your list one by one and add what's missing. Scans often miss DKIM and other subdomains.
+3. Set the website and mail records to **DNS only** (grey cloud), so nothing but the DNS changes.
+4. Check the copy before switching. For each record, these two should give the same answer:
+   ```
+   dig +short deklogeugler.dk MX @ns.dandomain.dk
+   dig +short deklogeugler.dk MX @<the nameserver Cloudflare gave you>
+   ```
+5. **Turn off DNSSEC first.** The domain has it on, and changing nameservers with it on makes the whole
+   domain unreachable. Turn it off at the registrar, wait until `dig +short deklogeugler.dk DS` answers
+   nothing, and then wait another day.
+6. Change the nameservers at the registrar to Cloudflare's two. When Cloudflare says the domain is
+   active, check the website, and send an email in each direction.
+7. **If something is wrong,** change the nameservers back to `ns.dandomain.dk` and `ns2.dandomain.dk`. Keep
+   the records at Dandomain for at least a week, so this works. DNSSEC can be turned on again in
+   Cloudflare later.
+8. Add **Zone → Workers Routes: Edit** and **Zone → Zone: Read** for `deklogeugler.dk` to the API token,
+   delete any `mestermaler` record in Cloudflare's DNS, and switch the panel over:
+   ```
+   gh variable set CLOUDFLARE_CUSTOM_DOMAIN --body mestermaler.deklogeugler.dk --repo MartinDreyer/paintbynumbersgenerator-master
+   ```
+   Then run *Deploy to Cloudflare*. The `workers.dev` address stops working, and the login from part B covers
+   the new one. Check both. To go back, delete the variable and deploy again.

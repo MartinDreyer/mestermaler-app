@@ -1,61 +1,84 @@
 name: TestFlight upload
 
-# Push a version tag to build, sign and upload to TestFlight:
-#   git tag v1.0.0 && git push fork v1.0.0                  production build (real AdMob IDs)
-#   git tag v1.0.0-testflight.1 && git push fork v1.0.0-testflight.1   hosted Supabase, Google test ads
-# The tag's version must match release.config.json's version.
+# Merge to main      after CI passes, builds and uploads with Google's test ads.
+#                    Skipped if the merge changed only Markdown files.
+# Tag vX.Y.Z on main builds and uploads the production version (real AdMob IDs). The tag
+#                    must match release.config.json's version. This is the only way to
+#                    make a production build.
+# By hand, on main   same as a merge: test ads.
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   push:
     tags: ['v*']
   workflow_dispatch:
-    inputs:
-      profile:
-        description: testflight (test ads) or prod (real ads)
-        default: testflight
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: testflight-${{ github.event_name == 'push' && github.ref || 'main' }}
+  cancel-in-progress: false
+
+env:
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
   preflight:
     # Fast checks on Linux, so a missing secret or wrong tag fails in seconds
     # instead of waiting for a macOS runner.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     environment: app-store
     outputs:
       profile: ${{ steps.profile.outputs.profile }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+      - name: Pick the profile
+        id: profile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p 'require("./release.config.json").version')
+          git merge-base --is-ancestor "$SHA" origin/main || { echo "::error::$SHA is not on main. Builds are made only from main."; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$VERSION" ] || { echo "::error::Tag $GITHUB_REF_NAME does not match release.config.json version $VERSION (use v$VERSION)"; exit 1; }
+            PROFILE=prod
+          else
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Run this workflow on main."; exit 1; }
+            PROFILE=testflight
+          fi
+          if [ "$GITHUB_EVENT_NAME" != workflow_run ]; then
+            passed=$(gh run list --workflow ci.yml --branch main --commit "$SHA" --status success --json databaseId --jq length)
+            [ "$passed" -gt 0 ] || { echo "::error::CI has not passed on main for $SHA. Wait for it, or fix it, and run this again."; exit 1; }
+          elif ! git diff --name-only "$SHA^1" "$SHA" | grep -qv '\.md$'; then
+            echo "Only Markdown files changed: no upload."
+            PROFILE=
+          fi
+          echo "profile=$PROFILE" >> "$GITHUB_OUTPUT"
+          [ -z "$PROFILE" ] || echo "Building $VERSION with the $PROFILE profile" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check Apple secrets
+        if: steps.profile.outputs.profile != ''
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           missing=""
-          [ -n "$ASC_KEY_ID" ] || missing="$missing ASC_KEY_ID"
-          [ -n "$ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID"
-          [ -n "$ASC_KEY_P8" ] || missing="$missing ASC_KEY_P8"
-          if [ -n "$missing" ]; then
-            echo "::error title=Apple secrets missing::Missing repository secrets:$missing. Create an App Store Connect API key (role App Manager) and add it as described in OWNER_STEPS.md, then re-run this workflow."
-            exit 1
-          fi
-      - uses: actions/checkout@v4
-      - name: Pick profile and check the tag matches the version
-        id: profile
-        run: |
-          VERSION=$(node -p 'require("./release.config.json").version')
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then
-            TAG="${GITHUB_REF_NAME#v}"
-            case "$TAG" in
-              "$VERSION") PROFILE=prod ;;
-              "$VERSION"-testflight*) PROFILE=testflight ;;
-              *) echo "::error::Tag v$TAG does not match release.config.json version $VERSION (use v$VERSION or v$VERSION-testflight.N)"; exit 1 ;;
-            esac
-          else
-            PROFILE="${{ github.event.inputs.profile }}"
-          fi
-          echo "profile=$PROFILE" >> "$GITHUB_OUTPUT"
-          echo "Building $VERSION with the $PROFILE profile"
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do [ -n "${!name}" ] || missing="$missing $name"; done
+          [ -z "$missing" ] || { echo "::error title=Apple secrets missing::Missing repository secrets:$missing. See RELEASE.md, Rotate keys, then re-run this workflow."; exit 1; }
 
   upload:
     needs: preflight
+    if: needs.preflight.outputs.profile != ''
     # macos-26-intel: same macOS 26 image with Xcode 26.6 as default; the arm64
     # macos-26 pool was repeatedly out of capacity (jobs never acquired).
     runs-on: macos-26-intel
@@ -63,6 +86,8 @@ jobs:
     environment: app-store
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22

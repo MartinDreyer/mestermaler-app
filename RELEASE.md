@@ -1,36 +1,46 @@
-# Releasing MesterMaler
+# Releasing
 
-How the release machinery works, and what to do when something goes wrong. The one-time
-setup (accounts, keys, values to paste) is in [OWNER_STEPS.md](OWNER_STEPS.md).
+How each repo ships, and what to do when something goes wrong. One-time setup that is still missing is in
+[OWNER_STEPS.md](OWNER_STEPS.md).
 
-## The pieces
+## The flow
 
-| Piece | Where | What it does |
+In all three repos: feature branch → pull request to `develop` → pull request from `develop` to `main`.
+Direct pushes are refused, checks must be green, and `main` takes nothing but `develop`. That goes for urgent
+fixes and for the owner too. If two repos change together, ship the database first, then the generator, then
+the app.
+
+| Repo | A merge to `main` | By hand |
 |---|---|---|
-| `release.config.json` | pnb-app | The only place for app name, bundle ID, version, team, publisher, URLs, Supabase URL + publishable key, AdMob IDs |
-| `scripts/release.js` | pnb-app | `sync <dev\|testflight\|prod>` generates `www/config.js`, `capacitor.config.json`, `ios/App/mindfill.generated.xcconfig` (read by Info.plist and the Xcode project) and `docs/` (privacy/support pages); `check` refuses missing or mismatched values |
-| CI | each repo, `.github/workflows/ci.yml` | pnb-app: WebKit iPad tests + unsigned iOS archive. Generator: tests on a throwaway Supabase. pnb-database: all migrations on an empty database |
-| TestFlight upload | pnb-app `testflight.yml` | A `v*` tag builds, signs and uploads |
-| Weekly fill | generator `weekly-fill.yml` | Mondays 06:17 UTC, keeps the schedule ≥ 21 days ahead, opens a `schedule-alert` issue on trouble |
-| Migration deploy | pnb-database `deploy.yml` | After a merge to main touching migrations, waits for your approval, then `supabase db push` |
+| pnb-app | CI, then a TestFlight build with test ads (skipped if only Markdown changed) | A production build, by pushing a version tag |
+| Generator | CI, then a Cloudflare deploy once that is [switched on](OWNER_STEPS.md#b-the-generator-on-cloudflare) | *Deploy to Cloudflare* |
+| pnb-database | CI only | *Hosted migrations*: [show pending, or apply after approval](https://github.com/MartinDreyer/pnb-database#hosted-migrations) |
 
-## Make a release
+CI tests the app in WebKit and builds an unsigned iOS archive, tests the generator on a throwaway Supabase
+and builds its Docker image, and applies every migration to an empty database.
 
-1. Bump `version` in `release.config.json` (e.g. `1.0.1`). Build numbers are set by the
-   build itself (UTC `YYMMDDHHmm`), so they always increase.
-2. Merge to `main` with CI green.
-3. Test build with Google's test ads: `git tag v1.0.1-testflight.1 && git push fork v1.0.1-testflight.1`.
-   Production build with real ads: `git tag v1.0.1 && git push fork v1.0.1`.
-   The workflow refuses a tag that doesn't match the version, and a production build
-   while any `REPLACE_ME` remains.
-4. Wait for the build in App Store Connect → TestFlight (Apple processes it for 5–30 minutes).
-   Test it on the iPad (the list at the end of OWNER_STEPS.md).
-5. In App Store Connect, add the build to the new version, fill in *What's New*
-   (`release/app-store-listing.json`), and submit for review.
+## App versions
 
-Build locally instead: `npm run cap:sync:prod`, then
-`ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_PATH=~/AuthKey_….p8 scripts/ios-archive.sh prod upload`,
-or open `ios/App/App.xcodeproj` in Xcode and use Product → Archive.
+`release.config.json` is the one place for the version, bundle ID, publisher, addresses, Supabase connection
+and ad IDs. `scripts/release.js` generates everything else from it and refuses a build if values are missing
+or disagree. Build numbers are set from the time, so they always rise.
+
+**After each App Store release, raise `version`** (for example to `1.0.1`) as the first change. Apple accepts no
+more builds for a released version, so TestFlight uploads fail until you do.
+
+### A production release
+
+1. Everything in [IPAD_QA_CHECKLIST.md](IPAD_QA_CHECKLIST.md) works in the latest TestFlight build.
+2. On `main`, `node scripts/release.js check prod` passes. It fails while any `REPLACE_ME` is left.
+3. Tag the commit on `main` with exactly the version, and push the tag:
+   ```
+   git switch main && git pull
+   git tag v1.0.0 && git push origin v1.0.0
+   ```
+   This is the only way to make a production build. The workflow refuses a tag that isn't on `main` or doesn't
+   match the version.
+4. When the build shows in App Store Connect (5–30 minutes), test it, add it to the version, write *What's New*
+   (`release/app-store-listing.json`), and submit.
 
 ## Roll back
 
@@ -38,30 +48,31 @@ or open `ios/App/App.xcodeproj` in Xcode and use Product → Archive.
   version (or expire it in TestFlight), fix, and upload a new build. Nothing reaches users
   until you release it.
 - **A bad version already live:** Apple can't reinstall an older build. Fix forward: revert
-  the change on `main`, bump the version (e.g. 1.0.2), tag, and submit with a note asking
+  the change through `develop` to `main`, raise the version (e.g. 1.0.2), tag, and submit with a note asking
   for expedited review (App Store Connect → Contact Us → Request expedited review). If it
   is serious, pause the release or remove the app from sale under Pricing and Availability
   meanwhile.
-- **A bad painting:** in Supabase → Table editor → `puzzles`, set its `status` to `draft`.
-  If it's the active one, also move its `rotation_schedule` row's `active_until` to now
-  and run the weekly fill by hand (below) so the next one takes over. The app falls back
-  to cached puzzles while offline.
+- **A bad painting:** in Supabase → Table editor → `puzzles`, set its `status` to `draft`; the app
+  stops showing it. If it's the active one, also close the gap in `rotation_schedule`: set the row's
+  `active_until` to now and the next row's `active_from` to the same time. The weekly fill only adds
+  puzzles at the end, so it doesn't do this for you.
 - **A bad migration:** never `supabase db reset` the hosted project. Write a new migration
-  that undoes the change, open a PR (CI applies it to an empty database), merge, and
-  approve the deploy job.
-- **A bad generator change:** revert the commit on `main`; the next weekly run uses it.
+  that undoes the change, take it through `develop` to `main`, and run *Hosted migrations* → Apply.
+- **A bad generator change:** revert it through `develop` to `main`. The next weekly run uses it. On
+  Cloudflare, also run *Deploy to Cloudflare* if automatic deploys are off.
 
 ## A weekly run failed
 
 You get a `schedule-alert` issue in the generator repo (and GitHub's failure email).
 
-1. Open the run linked in the issue. The *Fill the schedule* step's summary says how many
-   days are left and what went wrong.
+1. Open the run linked in the issue. Its summary says how many days are left and what went wrong. If
+   Cloudflare does the filling, the details are in Cloudflare → `mestermaler-generator` → Logs, and you
+   fill by hand with *Run preparation now* in the panel, or as in step 3.
 2. Common causes:
    - **SMK or the network was down, or one image failed:** rerun (Actions → Weekly puzzle
      fill → Run workflow). Each run tries up to 3 paintings per week.
    - **"Set the SUPABASE_URL and SUPABASE_SECRET_KEY secrets" / 401:** the secret key was
-     rotated or deleted. Update it (Rotating keys, below).
+     rotated or deleted. Update it (Rotate keys, below).
    - **Supabase project paused** (free plan, a week without activity): restore it in the
      Supabase dashboard, then rerun.
    - **"Only N days ahead" with no other error:** automation is off (`generator_config.enabled`)
@@ -79,12 +90,13 @@ Check what the app sees at any time: `node scripts/verify-content.js` in pnb-app
 
 | Key | Where it lives | How to rotate |
 |---|---|---|
-| Supabase **secret** key (`sb_secret_…`) | generator `backend/.env`, generator repo → Settings → Environments → `hosted-supabase` → `SUPABASE_SECRET_KEY` | Supabase → Project Settings → API Keys → create a new secret key; `gh secret set SUPABASE_SECRET_KEY --env hosted-supabase --repo MartinDreyer/paintbynumbersgenerator-master` (paste it); update `backend/.env`; run the weekly fill by hand; then delete the old key |
+| Supabase **secret** key (`sb_secret_…`) | `SUPABASE_SECRET_KEY` in the generator's `backend/.env` and its GitHub environments `hosted-supabase` and `cloudflare` | Supabase → Project Settings → API Keys → create a new secret key; `gh secret set SUPABASE_SECRET_KEY --env hosted-supabase --repo MartinDreyer/paintbynumbersgenerator-master` (paste it), and the same with `--env cloudflare`; update `backend/.env`; run *Weekly puzzle fill* and *Deploy to Cloudflare*; then delete the old key |
 | Supabase **publishable** key (`sb_publishable_…`) | `release.config.json` (ships in the app) | Create a new one, put it in `release.config.json`, release a new app version, and delete the old key only after most users have updated (old builds stop loading puzzles) |
-| Legacy `anon` / `service_role` keys | not used | Disable them under API Keys once the TestFlight build works |
 | Supabase database password | pnb-database → Environments → `production` → `SUPABASE_DB_PASSWORD` | Project Settings → Database → Reset database password, then update the secret |
 | Supabase access token | pnb-database → `production` → `SUPABASE_ACCESS_TOKEN` | supabase.com/dashboard/account/tokens → generate new, update the secret, revoke the old |
-| App Store Connect API key | pnb-app → Settings → Secrets → `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` | App Store Connect → Users and Access → Integrations → generate a new key, update the three secrets, revoke the old key |
-| Anthropic API key (optional) | generator `hosted-supabase` → `ANTHROPIC_API_KEY`, `backend/.env` | console.anthropic.com → API keys → create new, update, delete old |
+| Read-only database user | pnb-database → `production-read` → `SUPABASE_READONLY_DB_URL` | In the SQL editor: `alter role migration_reader password '…'`, then update the secret |
+| Cloudflare API token | generator → `cloudflare` → `CLOUDFLARE_API_TOKEN` | Cloudflare → Manage account → Account API tokens → Roll, then update the secret |
+| App Store Connect API key | pnb-app → Settings → Secrets → `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` | App Store Connect → Users and Access → Integrations → generate a new team key with the **Admin** role (signing fails with less), update the three secrets, revoke the old key |
+| Anthropic API key (optional) | generator `hosted-supabase` and `cloudflare` → `ANTHROPIC_API_KEY`, `backend/.env` | console.anthropic.com → API keys → create new, update, delete old |
 
 If a secret is ever committed or printed somewhere public, rotate it immediately. The repos are public.

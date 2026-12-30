@@ -1,153 +1,17 @@
 # TODO
 
-Actionable checklist. See `ROADMAP.md` for the narrative version.
+Open work for all three repos: this app, `pnb-database` and the generator. Delete a line when it ships.
+Steps only the owner can do are in [OWNER_STEPS.md](OWNER_STEPS.md). Ideas without a decision are in
+[ROADMAP.md](ROADMAP.md).
 
-To keep merges clean: check items off in place (don't reflow/reorder the list), and add
-new items to the end of the relevant section rather than inserting mid-list.
+## Before release 1.0
 
-## Done (2026-09-01)
+- [ ] Make new App Store screenshots with the MesterMaler name; the current ones still say Mindfill. `node scripts/screenshots.js` timed out on 2026-12-30 waiting for the archive's thumbnails.
+- [ ] Translate the tracking prompt (`NSUserTrackingUsageDescription`) into Danish with `InfoPlist.strings`.
+- [ ] Generator: skip SMK images that show the back of a canvas ("verso") or a colour chart. Three of the first 24 paintings are affected (#5, #14 and #23 in `release/content-review.md`).
 
-- [x] Restrict SMK pulls to Danish artists (`creator_nationality:Danish` filter in `smkClient.ts`)
-- [x] Generate + publish new puzzles via the control panel to verify the pipeline end-to-end
-- [x] Replace dummy completion-panel trivia with a real SMK API lookup (year/period/style/medium/fun fact)
+## Later
 
-## Done (2026-09-08)
-
-- [x] Remove the topbar logo image and its unused i18n/CSS
-- [x] Fix top/side safe-area clipping on notch/Dynamic Island devices
-- [x] Set up Xcode + CocoaPods and run the app on a physical iPhone (free Apple ID)
-- [x] Add a home/menu screen with a "Today's puzzle" card and past-weeks history list
-- [x] Persist per-puzzle painting progress locally so navigating away doesn't lose work
-
-## Done (2026-09-10)
-
-- [x] Replace the default Capacitor icon/splash placeholder with a custom app icon and splash screen (iOS + Android assets)
-- [x] Add `@capacitor/splash-screen` and keep the native splash up until the app's own data finishes loading
-
-## Done (2026-09-14)
-
-- [x] Redesign the home menu's history into a horizontal "past weeks" strip + a month-browsable Archive overlay, instead of one flat capped list
-- [x] Add a livelier, more colorful background to the menu/archive screens
-- [x] Add an admin-configurable `generator_config` (cadence in days, enabled toggle, color/facet/region tuning) instead of hardcoded pipeline settings
-- [x] Implement a real "max regions per color" cap in the generator (`FacetReducer.capFacetsPerColor`), verified end-to-end against a live SMK-generated puzzle
-- [x] Make the puzzle-prep cadence configurable (any day interval, not just a fixed daily/weekly split) via the new Settings panel
-- [x] Fix the confusing admin schedule table (ambiguous dates, no past/active/upcoming indication) and add "Paintings" (used/available) and "Prepared but not used" overview tables
-
-## Done (2026-09-15)
-
-- [x] Show a plain short date ("14. sep") instead of "Week of .../Uge ..." on the menu/archive history cards
-- [x] Clear all existing paintings/puzzles/rotation-schedule data (DB rows + storage objects) and generate 5 fresh weekly puzzles
-- [x] Fix the painting canvas rendering undersized on cold launch (fixed itself on rotate) by switching `--palette-h` from plain `vh` to `dvh`, same fix already applied to `.app`'s height
-- [x] Replace the "14. sep"-style date on history/archive cards with a stable release-order number ("#1", "#2", ...) and add "a new painting is added every week" info copy in its place
-- [x] Replace the Archive's month-by-month browsing with one flat numbered grid
-- [x] Grow the prepared puzzle backlog from 5 to 20 via the generator backend
-- [x] Make the cheat swatch always leave one region unpainted instead of finishing the puzzle
-- [x] Remove the trivia panel's guess-the-title/artist mini-game; show title/artist directly on completion
-- [x] Reword the "no active puzzle" error so it doesn't reference the admin control panel (real end users never see it)
-- [x] Backdate the 20-puzzle backlog so #1-19 are usable now as history/archive baseline and #20 is today's puzzle, with the weekly schedule continuing from #21
-- [x] Make the menu's history strip wrap into several rows on iPad-sized screens instead of a single horizontally-scrolling band
-- [x] Fix `.app` rendering at a stale, too-narrow width in portrait mode after a menu-to-puzzle navigation (gave `width` the same `--app-vw`/`100dvw` treatment `height` already had)
-- [x] Add an optional AI-researched (web search) blurb about each painting/painter, shown on completion with an AI-disclaimer; wired into puzzle generation so it runs once per new painting
-- [x] Add the missing `paintings.used_at` migration (schema-drift gap found while adding the above)
-
-## Next up
-
-- [x] Fix `runDailyPreparation`/`/api/generate` crashing (`StorageApiError`, 413) when a chosen SMK painting's `image_native` exceeds the `puzzles` bucket's 50MiB limit (hit a real 413MB download on 2026-09-15) — either downscale the reference image before upload, raise the bucket limit, or skip oversized artworks up front
-- [ ] Set `ANTHROPIC_API_KEY` in `paintbynumbersgenerator-master/backend/.env` to actually activate the AI painting-blurb enrichment (wired in but inactive without it — see `src/enrichment.ts`)
-- [ ] Backfill `ai_summary` for the current 20 prepared puzzles once a key is set — they were generated before the enrichment wiring landed, so none have a blurb yet; only #21 onward will pick it up automatically
-
-- [ ] Refresh Android's `mipmap-*/ic_launcher*.png` launcher icons (still the default Capacitor placeholder)
-- [x] Enroll in the paid Apple Developer Program so the app can actually be uploaded to TestFlight
-- [ ] Add a completion timer (start on first paint, stop when the puzzle is finished)
-- [ ] Switch control-panel SMK browsing (search/random candidate lists) to `image_thumbnail` instead of `image_native`; keep `image_native` only for the painting actually chosen for generation
-- [ ] Move puzzle-prep scheduling off the Node process's `setInterval` onto a real cron/scheduler, so it runs reliably regardless of whether the control panel server is up
-
-## Done (2026-09-17)
-
-- [x] Add a `pnb-app` develop/production mode toggle (`window.PNB_CONFIG.ENV` in `config.js`) so production shows a translated, detail-free "something went wrong" popup with an error code instead of the technical debug banner/raw error message
-- [x] Write `IPAD_QA_CHECKLIST.md`, a manual iPad production-readiness checklist
-- [x] Add opt-in (`?perf=1`) boot performance instrumentation to `index.html` plus `PERFORMANCE.md`/`perf/BENCHMARKS.csv` for tracking benchmark runs over time
-- [x] Update the cheat swatch's label to "Udfyld (næsten) alt" and adjust its CSS so the longer text fits
-- [x] Show the puzzle's serial number in the topbar (e.g. "Maleri #4") so reopening an old puzzle from the menu/Archive makes clear which one is open
-- [x] Remove the stale "guess the painting" wording from the topbar hint text; remove the two outdated guessing-related backlog ideas
-
-## Done (2026-09-22)
-
-- [x] Integrate `@capacitor-community/admob`: native banner ad + layout reserved for it (`--banner-h`), rewarded ad to grant extra hints once the free limit is used up
-- [x] Drop the free hint limit from 5 to 3, now that rewarded-ad top-ups exist; add a "watch an ad" affordance in place of just disabling the hint button
-- [x] Avoid burning a hint/ad view when re-tapping the hint button on a still-unpainted region it already pointed to
-- [x] Restyle the home/archive, active-puzzle and completion-reveal screens as a "museum" theme (gallery wall of framed puzzles, easel-backed canvas, framed reveal + placard), from user-supplied mockups and asset pack
-- [x] Add a reusable `.museumFrame` CSS `border-image` utility (4 real-photo frame styles, corner+edge tiles built into one JPG per style with correct rotation-based corner/edge pairing) and wire `build:www` to also copy the new `museum/` asset folder
-- [x] Rework the completion reveal to hang the framed painting on the wall with its plaque below (matching the mockup), instead of leaving it sitting on the easel/canvas
-- [x] Fix `.menuArchiveBtn`/`.archiveCloseBtn` rendering near-invisible (near-black text, too-transparent background) against the dark green wall
-- [x] Stop reopening an already-completed puzzle from showing a full-screen interstitial ad; go straight to the reveal
-- [x] Stop the banner ad from appearing before the first-boot splash animation finishes
-- [x] Restyle the hint button as a lightbulb icon + count badge + label, per the mockup, instead of a text pill
-- [x] Rename the app to "Mindfill" (title, native app names, wordmark with a painted "fill")
-- [x] Make the swatch palette 2 rows instead of 1 (`grid-template-rows: repeat(2, 84px)`), raise `--palette-h`'s clamp to fit
-- [x] Simplify the gallery wall back to a uniform grid (drop the per-item size/vertical-offset variation that was clipping some frames, e.g. #18/#16/#10) while keeping the slight per-item rotation
-- [x] Rebuild the `museumFrame` corner/edge assets with correct rotation-based (not mirrored) pairing and matched corner/edge scaling, back on real `border-image` instead of the CSS-gradient fallback
-- [x] Uppercase the Mindfill wordmark; pale-gold "Mind" and a brighter, more vivid "fill" gradient for contrast against the green wall
-- [x] Switch the completion plaque's font from serif to a rounded, more "app-y" system font
-- [x] Rebuild `.museumFrame` again to match a real gold-frame reference photo — a `conic-gradient` border-image with a per-side (not per-box) shadow→highlight→shadow repeat, so every side gets its own centred highlight and every corner its own mitred shadow
-
-## Done (2026-09-24)
-
-- [x] Restyle the home/archive/completion plaques as brushed-steel wall tags (from gold engraved plate), squaring off archive/history thumbnails into a uniform grid with a real passepartout mat, sizing today's hero thumbnail to its own aspect ratio with no mat, and making plaque width consistent (fixed width sized to fit "Ikke startet", centered)
-- [x] Cache the active puzzle, puzzle-by-id lookups, and the history list to `localStorage`, with fallback to the last-cached value on a network error, so the app doesn't hard-fail on boot when Supabase is unreachable
-- [x] Cache SVG/reference-image bytes via the Cache Storage API (`fetchWithAssetCache`/`resolveImageBlobUrl`) so a puzzle already opened once (home hero, archive thumbnails, completion reveal) still renders fully offline
-- [x] Add a localStorage backstop for the SVG specifically, since Cache Storage's reliability on iOS is unconfirmed
-- [x] Try, then revert, setting `capacitor.config.json`'s `iosScheme` to `https` — broke image loading entirely on-device (likely a CORS allow-list keyed to `capacitor://localhost`), not worth the offline-cache upside
-- [x] Try awaiting `wireViewportSizeSync`'s post-reload viewport correction in `boot()` to fix thumbnails/heading text rendering at zero size after back-navigating from a puzzle — confirmed via a second recording that this did NOT fix it; kept anyway as a real (separate) improvement
-- [x] Actually reproduce the above bug (via a local headless-Chrome replay against real data, not just source-reading) and properly diagnose it as a WKWebView repaint glitch, not a logic bug
-- [x] Try, then revert, a `forceRepaint()` nudge on `.app` when the splash lifts — on-device testing showed the same glitch afterward, so it wasn't fixing anything; bug is still open, needs a real Safari Web Inspector session on the device to make further progress
-- [x] Generate and store a small reference-photo thumbnail alongside the full-resolution one for every published puzzle (`publish.ts`/`reference_thumbnail_storage_path`), and switch the archive/history grid to load it instead of the full ~19MB image
-- [x] Actually root-cause the "thumbnails/title/archive button unpainted" WKWebView bug from a real attached Safari Web Inspector session (previous entries above only had screen recordings to go on): confirmed via `getBoundingClientRect`/`getComputedStyle` that the DOM/CSSOM state was always correct (right size/position/background/text/opacity) — WebKit was computing everything right and just never submitting the paint. `transform: translateZ(0)` on `.museumFrame`/`.menuArchiveBtn`/`.menuTitle` (forcing each onto its own compositor layer) fixed it, confirmed on both Simulator and a real iPad
-- [x] Replace the pencil-emoji "not started" placeholder with a small inline-SVG sketch of a generic paint-by-numbers canvas (a few outlined regions + numbers), pure CSS/no network request (`.menuThumbUnpainted`)
-- [x] Add `reference_width`/`reference_height` columns (`pnb-database` migration `20260924120000_puzzle_reference_dimensions.sql`), captured by the generator at publish time as a side effect of the thumbnail decode it already does, and backfilled for existing puzzles — lets the app size a loading/reveal placeholder to a painting's real aspect ratio up front instead of guessing
-- [x] Add a `.finalImageGhost` skeleton (shimmer, sized via `reference_width`/`height`) so opening an already-completed puzzle claims the reveal photo's real footprint immediately instead of jumping once the ~19MB image finishes loading
-- [x] Stop the full-screen "three dots" quickNav splash from masking the *entire* puzzle-fetch+SVG-load / menu-fetch duration on every navigation — `boot()` now hides it as soon as the destination route's own skeleton (`paintingLoader`, the menu's skeleton cards, `.finalImageGhost`) is in the DOM instead of waiting for all data to finish loading, so what's actually visible during a load is the already-built skeleton UI, not a blank dot screen. First boot's full branded splash animation is unchanged.
-- [ ] Re-add a "download for offline play" action (dropped for now, 2026-09-24): briefly had a per-puzzle corner badge on each archive/history card that cached the puzzle's SVG+metadata (via a repurposed `downloadPuzzleForOffline`/`fetchWithAssetCache`, `DOWNLOADED_PUZZLES_KEY` bookkeeping) instead of the old completion-panel button's ~19MB finished-photo download — the point being to let someone pre-load a handful of puzzles before going somewhere offline (a flight, etc.), not re-view a photo of one already finished. Placement/UX needs another pass before it comes back.
-
-## Done (2026-09-25)
-
-- [x] Remove the `.finalImageGhost` placeholder and rebuild the reveal around one box (frame = placeholder + photo container), so the painting's footprint is claimed from data instead of from a stand-in element that has to be removed again
-- [x] Stop `.canvas.revealed` reserving the hidden topbar/palette bands (kills the 39px post-reveal slide from `--topbar-h`'s ResizeObserver, keeps `env(safe-area-inset-top)`)
-- [x] Pin the revealed stack's vertical placement (`pinRevealedStack`) so the trivia plaque growing when its details land can't slide the finished painting up
-- [x] Make the revealed painting big again (largest on-ratio box fitting the wrap width and a 60dvh ceiling, was capped at 480px wide), fill the frame with no letterbox, and make the hero's 12px frame border actually apply over `.museumFrame`'s 8px
-- [x] Fix the last reveal jump (~20px at the end of the photo's fade, caught in `debug/jump.mov`): WebKit resolves `aspect-ratio` on a `content-box` element against width-minus-border, disagreeing with the flex automatic minimum that `.skeleton`'s `overflow: hidden` had been suppressing — carry the ratio on the border box, pin `min-height: 0`, and let `object-fit: cover` (`.finalImage.exact`) absorb the resulting border-sized ratio offset
-
-## Done (2026-12-28)
-
-- [x] Ask for GDPR ad consent through Google's UMP SDK before any ad request (`admob.js`), with an "Ad privacy choices" button on the menu for changing the answer later
-- [x] Remove the offline screen's "Quit" button (it did nothing on iOS); "Try again" is now a real button
-- [x] Drop `NSLocalNetworkUsageDescription` from `Info.plist`
-- [x] Fix `pnb-database`'s duplicate `paintings.used_at` migration, which stopped a fresh database from migrating
-
-## Before App Store release (added 2026-12-28)
-
-- [ ] Publish a European regulations message for the real app ID in AdMob (Privacy & messaging); until then the live consent lookup fails and no ads show
-- [ ] Test the consent form on a real device
-- [ ] Merge generator PR #5, then generate about 20 puzzles into the hosted project: one active now, older ones backdated as the archive (handoff step 2.9)
-- [ ] Decide where the generator runs in production: a scheduled job on the Mac, or a small server; the admin panel has no login, so keep it off the internet (handoff step 2.8)
-- [ ] Open a PR for `chore/ios-drop-local-network` once the production config points at the hosted project
-- [ ] Fill in the real AdMob app ID and banner/interstitial/rewarded unit IDs in `config.production.js` (and the app ID in `Info.plist`'s `GADApplicationIdentifier`); `npm run cap:sync:prod` refuses to build until then
-- [ ] After the TestFlight build works against the hosted project, disable the legacy `anon`/`service_role` keys in the Supabase dashboard (Settings → API Keys) and recheck the app
-
-## Release 1.0 (added 2026-12-28, see OWNER_STEPS.md for the owner-only steps)
-
-- [x] One release config (`release.config.json`) generating web config, Info.plist values, Capacitor config and privacy/support pages, with a consistency check
-- [x] `npm run cap:sync:testflight` (hosted Supabase, test ads), `cap:sync:prod` refuses placeholders, unsigned Release archive
-- [x] iPad only, SKAdNetwork list, encryption key, no local network permission, device language (da/en, else en)
-- [x] WebKit iPad tests, generator tests, CI in all three repos, TestFlight upload on tag, approved migration deploys
-- [x] Weekly puzzle fill in GitHub Actions with alerts
-- [x] Privacy and support pages, store listing, App Privacy and age-rating answers, screenshots, contact sheet
-- [ ] Owner steps 1–14 in OWNER_STEPS.md
-- [ ] Localize the tracking prompt (`NSUserTrackingUsageDescription`) into Danish with InfoPlist.strings
-- [ ] Generator: skip SMK images of a canvas's back ("verso") and photos with colour charts
-- [x] Superseded: `chore/ios-drop-local-network` is no longer needed; the release pipeline removed `NSLocalNetworkUsageDescription` and `scripts/release.js check` refuses it (2026-12-28)
-- [x] Rename the app to "MesterMaler" (2026-12-30), bundle ID `dk.deklogeugler.mestermaler`, SKU `mestermaler-ios`
-- [ ] Regenerate the App Store screenshots with the MesterMaler wordmark (`node scripts/screenshots.js` timed out on 2026-12-30 waiting for the archive grid; menu thumbnails hadn't loaded)
-- [x] TestFlight workflow: archive unsigned and sign only at export (cloud-managed distribution certificate), so CI needs no development certificate or registered device (2026-12-30)
-- [ ] Revoke the orphaned Apple Development certificate the first CI run created (developer portal → Certificates)
-- [x] TestFlight upload: strip the broken leftover signatures from Google's prebuilt frameworks before export (App Store Connect error 90035), API key role Admin in OWNER_STEPS.md (2026-12-30)
+- [ ] AI-written painting texts: they start once `ANTHROPIC_API_KEY` is set (OWNER_STEPS.md, part B). Paintings that already exist need a small script to get one.
+- [ ] Completion timer: from the first painted region to the last.
+- [ ] "Download for offline play" in the archive, to prepare paintings before a trip.

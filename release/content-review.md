@@ -40,8 +40,8 @@ if you keep #8/#9/#12, otherwise "None".
 
 ## How to replace one
 
-Hosted data is never deleted by the tools. To replace a painting before launch, set its
-puzzle's `status` to `draft` in the Supabase table editor (puzzles) and remove its
-`rotation_schedule` row yourself, then run the weekly fill (RELEASE.md → "Fill the schedule
-by hand"), which prepares a new one for the free window. Do this only for upcoming or
-archived weeks, never for the active one.
+1. In the admin panel, generate another painting and publish it with status *Published* and no dates.
+2. In Supabase → Table editor → `rotation_schedule`, change the row's `puzzle_id` to the new puzzle's id.
+3. In `puzzles`, set the old puzzle's `status` to `draft`.
+
+Avoid this for the active week, because people may have started painting it.

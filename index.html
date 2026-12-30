@@ -2183,7 +2183,7 @@
   <script src="admob.js"></script>
   <script>
     // SUPABASE_URL and the public key come from config.js (local dev) or
-    // config.production.js (copied over it by `npm run cap:sync:prod`).
+    // the config that scripts/release.js generates.
     // SUPABASE_PUBLISHABLE_KEY (sb_publishable_...) replaces the legacy anon JWT
     // key, which Supabase deprecates in early 2027; SUPABASE_ANON_KEY is still
     // read as a fallback for an older local stack.
@@ -2811,9 +2811,7 @@
     let showProgressEnabled = loadShowProgressPref();
 
     // The generator's SVGs draw each region's number as a `<g class="label">`
-    // immediately following its `<path>` sibling (confirmed in paintings/paintbynumbers.svg,
-    // which CLAUDE.md documents as structured the same way the generator backend emits) —
-    // there's no id/data-attribute link between the two, just this DOM adjacency.
+    // immediately following its `<path>` sibling — there's no id/data-attribute link between the two, just this DOM adjacency.
     function getPathLabel(path) {
       const next = path.nextElementSibling;
       return next && next.classList.contains('label') ? next : null;
