@@ -2,7 +2,7 @@
   "$comment": "The single place for release values. npm run cap:sync:testflight / cap:sync:prod turn this into www/config.js, capacitor.config.json, ios/App/mindfill.generated.xcconfig (bundle ID, version, display name, AdMob app ID used by Info.plist) and the privacy/support pages in docs/. Replace every REPLACE_ME before a production build; scripts/release.js refuses the build until then. See OWNER_STEPS.md.",
   "appName": "MesterMaler",
   "bundleId": "dk.deklogeugler.mestermaler",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "appleTeamId": "HRP68JUDS9",
   "publisher": {
     "name": "De Kloge Ugler ApS",

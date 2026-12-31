@@ -25,7 +25,7 @@ and builds its Docker image, and applies every migration to an empty database.
 and ad IDs. `scripts/release.js` generates everything else from it and refuses a build if values are missing
 or disagree. Build numbers are set from the time, so they always rise.
 
-**After each App Store release, raise `version`** (for example to `1.0.1`) as the first change. Apple accepts no
+**After each App Store release, raise `version`** (for example to `1.1.1`) as the first change. Apple accepts no
 more builds for a released version, so TestFlight uploads fail until you do.
 
 ### A production release
@@ -35,7 +35,7 @@ more builds for a released version, so TestFlight uploads fail until you do.
 3. Tag the commit on `main` with exactly the version, and push the tag:
    ```
    git switch main && git pull
-   git tag v1.0.0 && git push origin v1.0.0
+   git tag v1.1.0 && git push origin v1.1.0
    ```
    This is the only way to make a production build. The workflow refuses a tag that isn't on `main` or doesn't
    match the version.
@@ -48,7 +48,7 @@ more builds for a released version, so TestFlight uploads fail until you do.
   version (or expire it in TestFlight), fix, and upload a new build. Nothing reaches users
   until you release it.
 - **A bad version already live:** Apple can't reinstall an older build. Fix forward: revert
-  the change through `develop` to `main`, raise the version (e.g. 1.0.2), tag, and submit with a note asking
+  the change through `develop` to `main`, raise the version (e.g. 1.1.2), tag, and submit with a note asking
   for expedited review (App Store Connect → Contact Us → Request expedited review). If it
   is serious, pause the release or remove the app from sale under Pricing and Availability
   meanwhile.
