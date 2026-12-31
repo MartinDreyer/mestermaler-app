@@ -27,3 +27,8 @@ ios/App/mindfill.generated.xcconfig
 build/
 test-results/
 playwright-report/
+
+# Redesign: local copy of the published paintings used by the check scripts, and a
+# self-contained copy of directions.html
+redesign/harness/data/
+redesign/directions-standalone.html

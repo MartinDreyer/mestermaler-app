@@ -5,2182 +5,175 @@
   <!-- Disable page zoom; we implement pinch-zoom inside the canvas -->
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>MesterMaler</title>
-  <style>
-    :root {
-      --target-w: 1620;
-      --target-h: 2160;
-      --topbar-h: 64px;
-      /* Height of the native AdMob banner (0 until one is actually shown and
-         reports its real size via admob.js's bannerAdSizeChanged listener). */
-      --banner-h: 0px;
-      /* Floating palette height. Plain vh suffers the same iPad Safari/
-         WKWebView bug described on .app below (keeps the pre-rotation
-         value after a portrait<->landscape switch, understating the
-         painting's available height until something forces a relayout) —
-         the dvh override the line below fixes it the same way .app's
-         height does. */
-      /* Taller than a single swatch row needs, since .swatches is now two
-         rows (see below) instead of one. */
-      --palette-h: clamp(272px, 30vh, 400px);
-      --palette-h: clamp(272px, 30dvh, 400px);
-      --bg: #FFFFFF;
-      --panel: #FFFFFF;
-      --panel2: #FFFFFF;
-      /* Distinct from --bg/--panel so the painting card reads as a framed
-         picture against a matte, instead of a white card on white. */
-      --canvas-bg: #EAEDF1;
-      --text: #111111;
-      --muted: #444444;
-      --accent: #6ea8ff;
-      --stroke: rgba(0,0,0,0.12);
-    }
-
-    html, body {
-      height: 100%;
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial;
-      overscroll-behavior: none;
-      overflow: hidden;
-    }
-
-    .app {
-      /* iPad Safari/WKWebView sometimes keeps a stale pre-layout 100vh/100vw
-         value right after a fresh page load (this app navigates menu<->
-         puzzle via location.reload(), so this happens on every navigation,
-         not just cold launch) — the real viewport isn't reflected until
-         something forces a relayout, e.g. rotating the device. Same bug on
-         both axes: a stale height leaves a white gap below the app shell, a
-         stale (too narrow) width leaves blank space beside it (which is
-         very likely what's been intermittently breaking the history/
-         archive grid's column count right after a navigation — the grid's
-         auto-fill column tracks are computed off this container's width).
-         --app-vh/--app-vw are kept in sync with the real innerHeight/
-         innerWidth via JS (see wireViewportSizeSync — an immediate sync()
-         call plus a ResizeObserver and a double-rAF fallback, so it also
-         catches WKWebView settling its bounds a frame late). Those need to
-         come LAST to actually win the cascade: 100dvh/100dvw look like the
-         more "correct" modern choice, but they're natively computed by
-         WebKit — the exact same stale-right-after-reload bug applies to
-         them too, and nothing here could ever correct it if they're the
-         declarations actually in effect. */
-      height: 100dvh;
-      height: calc(var(--app-vh, 1vh) * 100);
-      width: 100dvw;
-      width: calc(var(--app-vw, 1vw) * 100);
-      position: relative;
-    }
-
-    .topbar {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      justify-content: center;
-      gap: 4px;
-      padding: calc(8px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) 8px calc(12px + env(safe-area-inset-left, 0px));
-      border-bottom: 1px solid var(--stroke);
-      background: #FFFFFF;
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      /* Height is intentionally NOT fixed: translated hint text varies in
-         length, and forcing a single line (or a hardcoded height) either
-         truncates it or clips a wrapped second line depending on language.
-         --topbar-h is measured from the real rendered height (see
-         wireTopbarHeightSync) and used by .canvas/.fitWarning to offset
-         around whatever that turns out to be. min-height is just the
-         pre-JS-measurement fallback. */
-      min-height: var(--topbar-h);
-      box-sizing: border-box;
-      z-index: 50;
-    }
-
-    /* In-flow row (not absolutely positioned) so it's a normal part of the
-       topbar's visible height — --topbar-h's ResizeObserver (see
-       wireTopbarHeightSync) picks up the real rendered height either way,
-       so there's no need to hide this from layout. Sized deliberately
-       chunky (8px, visible gray track) so it reads as a real progress bar
-       rather than a hairline easy to miss. Off by default — same
-       show-via-class pattern as the numbers toggle (see .numbersToggleBtn),
-       flipped on via .progressToggleBtn/wireProgressToggle. */
-    .topbarProgress {
-      display: none;
-      width: 100%;
-      height: 8px;
-      border-radius: 4px;
-      background: #e2e2e2;
-      overflow: hidden;
-    }
-
-    .topbarProgress.show {
-      display: block;
-    }
-
-    .topbarProgressFill {
-      height: 100%;
-      width: 0%;
-      background: #2a9d8f;
-      border-radius: 4px;
-      transition: width 0.3s ease;
-    }
-
-    .title {
-      font-weight: 650;
-      letter-spacing: 0.2px;
-      font-size: 14px;
-      opacity: 0.95;
-      user-select: none;
-    }
-
-    select {
-      background: #FFFFFF;
-      color: var(--text);
-      border: 1px solid var(--stroke);
-      border-radius: 10px;
-      padding: 8px 10px;
-      font-size: 14px;
-      outline: none;
-    }
-
-    /* Sits on its own full-width row under the logo, so the whole line is
-       always visible instead of competing for space with other elements.
-       Wraps rather than truncating — translated text length is unpredictable. */
-    .hint {
-      font-size: 12px;
-      line-height: 1.35;
-      color: var(--muted);
-      user-select: none;
-      white-space: normal;
-    }
-
-    /* The puzzle "sits" on a photographed studio easel: the photo shows
-       through in the topbar/palette-reserved bands and .svgWrap's 20px
-       padding around the canvas (see below), the same way it does behind a
-       real easel's crossbar/tray. */
-    .canvas {
-      background: var(--canvas-bg) url("museum/easel-bg.jpg") center/cover no-repeat;
-      position: absolute;
-      inset: 0;
-      z-index: 0;
-      padding-top: var(--topbar-h);
-      /* Reserve space so the painting still fits in visible area */
-      padding-bottom: calc(var(--palette-h) + var(--banner-h, 0px) + env(safe-area-inset-bottom, 0px));
-      box-sizing: border-box;
-      overflow: hidden;
-      display: grid;
-      place-items: center;
-    }
-
-    /* Gentle dark vignette so the studio photo doesn't compete with the
-       artwork's own contrast — same technique as .menuOverlay::before.
-       Painted behind .svgWrap via negative z-index (requires .canvas's
-       z-index:0 above to form a stacking context to paint into). */
-    .canvas::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      z-index: -1;
-      pointer-events: none;
-      background:
-        radial-gradient(140% 90% at 50% 50%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.35) 100%);
-    }
-
-    /* Once the puzzle is finished (see revealOriginalInWrap), the working
-       canvas becomes a museum wall instead of the easel — flat color, not
-       a wallpaper texture (see .menuOverlay's comment for why: this same
-       background sits on both sides of the splash-masked reload between
-       screens, and any pop from a bare color to a decoded/tiled image —
-       or a mismatch between the two — reads as a flash). overflow-y
-       switches to auto (from .canvas's usual hidden, needed while pan/zoom
-       is active) since the framed picture + plaque can be taller than the
-       screen. */
-    .canvas.revealed {
-      background: #16231a;
-      overflow-y: auto;
-      /* The topbar and the palette are both hidden in this state (see
-         revealOriginalInWrap), so stop reserving their bands and give the
-         picture and its plaque the whole screen. Zeroing the top band here,
-         in the same class switch that hangs the painting, is also what keeps
-         --topbar-h's ResizeObserver from noticing the hidden topbar a frame
-         later and shrinking that band underneath the finished painting —
-         an upward slide the height of the topbar, a frame or two after
-         every single reveal. The inset
-         stays, though: the hidden topbar was also what kept the canvas clear
-         of the status bar / notch. */
-      padding-top: env(safe-area-inset-top, 0px);
-      padding-bottom: calc(var(--banner-h, 0px) + env(safe-area-inset-bottom, 0px));
-      /* .canvas is `display: grid; place-items: center` (for the normal,
-         non-scrolling puzzle view). That align-items: center carries over
-         here and is the actual thing centering the revealed painting+
-         plaque stack within .canvas — .svgWrap.revealed's own
-         justify-content only centers content inside itself, which is a
-         no-op once its height is content-driven. A grid item centered
-         (align-items: center) inside a container shorter than it grows
-         equally past both edges — including past scrollTop:0, which a
-         scroll container can never reach, permanently clipping the top of
-         tall portraits. `safe center` is the "proper" fix but Safari/
-         WKWebView (this app's actual runtime) support for the safe/unsafe
-         alignment keywords is unreliable, so use plain `start` instead:
-         .svgWrap keeps min-height:100% and its own internal centering, so
-         a stack that fits still looks centered — this only changes what
-         happens once it's taller than the screen. */
-      align-items: start;
-    }
-
-    .canvas.revealed::before {
-      background:
-        radial-gradient(120% 70% at 50% -10%, rgba(255,255,255,0.10), rgba(255,255,255,0) 60%),
-        radial-gradient(140% 90% at 50% 110%, rgba(0,0,0,0.55), rgba(0,0,0,0) 55%),
-        linear-gradient(rgba(0,0,0,0.28), rgba(0,0,0,0.28));
-    }
-
-    .svgWrap {
-      width: 100%;
-      height: 100%;
-      /* Grid items default to min-width/min-height:auto, which for a replaced element
-         with an intrinsic aspect ratio (our SVG/img below) can demand more height than
-         is actually available. Combined with .canvas's overflow:hidden, that silently
-         crops the bottom instead of letting preserveAspectRatio/object-fit do their job.
-         min-height/min-width:0 forces this box to actually respect its constrained size. */
-      min-width: 0;
-      min-height: 0;
-      display: grid;
-      place-items: center;
-      padding: 20px;
-      box-sizing: border-box;
-    }
-
-    /* Revealed state: a vertical stack (framed painting, then plaque) that
-       can grow taller than the screen and scroll (see .canvas.revealed),
-       instead of a single grid item forced to fill exactly one viewport.
-       This justify-content only centers content within THIS box's own
-       height, which is content-driven (height:auto) once it overflows —
-       so it's a no-op for the overflow case. The clipping fix for tall
-       portraits lives one level up, on .canvas.revealed's align-items. */
-    .svgWrap.revealed {
-      height: auto;
-      min-height: 100%;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 26px;
-      padding: 30px 20px;
-    }
-
-    /* Injected SVG. grid-area: 1/1 (with .paintingLoader below sharing the
-       same value) puts both in the same implicit grid cell so they overlap
-       for the loader->canvas crossfade instead of stacking as two rows. */
-    #pnb-svg {
-      grid-area: 1 / 1;
-      width: 100%;
-      height: 100%;
-      min-width: 0;
-      min-height: 0;
-      background: white;
-      border-radius: 14px;
-      border: 1px solid var(--stroke);
-      box-shadow: 0 12px 40px rgba(0,0,0,0.22);
-      /* We handle pan/zoom ourselves */
-      touch-action: none;
-      transform-origin: 0 0;
-      opacity: 0;
-      transition: opacity 400ms ease;
-    }
-
-    #pnb-svg.show {
-      opacity: 1;
-    }
-
-    /* Stands in for the puzzle canvas while its SVG is still loading — same
-       box chrome (white, rounded, shadowed) as #pnb-svg itself, so the
-       canvas reads as already being there instead of popping in once
-       loaded. The diagonal hatch gently sweeping across it reads as a
-       sketch being laid in, without trying to fake the actual artwork. */
-    .paintingLoader {
-      grid-area: 1 / 1;
-      width: 100%;
-      height: 100%;
-      min-width: 0;
-      min-height: 0;
-      background: white;
-      border-radius: 14px;
-      border: 1px solid var(--stroke);
-      box-shadow: 0 12px 40px rgba(0,0,0,0.22);
-      box-sizing: border-box;
-      overflow: hidden;
-      position: relative;
-      opacity: 1;
-      transition: opacity 400ms ease;
-    }
-
-    .paintingLoader.fadeOut {
-      opacity: 0;
-    }
-
-    .paintingLoader::before {
-      content: "";
-      position: absolute;
-      inset: -20%;
-      background-image: repeating-linear-gradient(
-        115deg,
-        transparent 0px,
-        transparent 16px,
-        rgba(17,17,17,0.07) 16px,
-        rgba(17,17,17,0.07) 18px
-      );
-      background-size: 200% 200%;
-      animation: pnbSketchSweep 1.8s ease-in-out infinite;
-    }
-
-    @keyframes pnbSketchSweep {
-      0% { background-position: 0% 0%; opacity: 0.4; }
-      50% { background-position: 100% 60%; opacity: 0.9; }
-      100% { background-position: 0% 0%; opacity: 0.4; }
-    }
-
-    /* The finished painting, hung on the wall: a museum-framed box (see
-       .museumFrame) at the painting's own aspect ratio rather than stretched
-       to fill the wrap, so it reads as a picture on a wall and not a canvas
-       filling the screen. Thicker border than the small gallery-wall
-       thumbnails since it's the screen's one hero image.
-
-       The frame — not the <img> — is what sits in .svgWrap.revealed's
-       layout, and it's sized entirely from numbers known before the photo is
-       even requested (--reveal-ar/--reveal-ar-num, from the puzzle's stored
-       reference dimensions — see revealOriginalInWrap). So the box is at its
-       final size from the first frame, the photo just fades in inside it,
-       and there is nothing for the reveal to jump from. This replaced a
-       separate placeholder element that stood in front of the image in the
-       same flex column: while loading, that column was two painting-sized
-       boxes tall and collapsed to one the moment the placeholder was swapped
-       out, which is what actually made the reveal jump.
-
-       Driving the WIDTH off the height ceiling — rather than setting
-       max-height and letting it fight aspect-ratio, which resolves by
-       silently breaking the ratio — is what keeps the box exactly on-ratio
-       whichever bound binds: the wrap's full width for a landscape painting,
-       ceiling height and correspondingly narrower for a portrait one. */
-    .finalImageFrame {
-      --reveal-frame-border: 12px;
-      --reveal-max-h: 60vh;
-      --reveal-max-h: 60dvh;
-      position: relative;
-      background: white;
-      /* Never let the flex column squeeze the painting to fit whatever the
-         plaque below it grows to — a resize here is exactly the jump this
-         structure exists to avoid. */
-      flex: none;
-    }
-
-    /* Sizing the frame needs .museumFrame in the selector, not .finalImageFrame
-       alone: .museumFrame sits further down this sheet, so at equal specificity
-       its own box-sizing/border-width would win (which is why the hero's
-       12px frame has in fact been rendering at the thumbnails' 8px).
-
-       box-sizing: border-box (so aspect-ratio describes the frame's OUTER box)
-       is load-bearing, not incidental — content-box is the obvious choice here,
-       since the inner box is the one the photo fills, but WebKit gets it wrong:
-       measured in WKWebView (the app's own engine — this does not reproduce in
-       Chrome), a content-box frame resolves the ratio against width minus the
-       border, i.e. ~20px too short, while the flex automatic minimum size
-       (min-height: auto) resolves it correctly. Those two only disagree while
-       the frame is a scroll container, because .skeleton's overflow: hidden
-       zeroes that automatic minimum — so the box silently snapped 20px taller
-       the moment the shimmer class came off at the end of the photo's fade,
-       shoving the plaque down with it. That was the last remaining jump in the
-       reveal (caught on a device screen recording, debug/jump.mov). The cost of
-       border-box is that the frame's inner box is then off the painting's ratio
-       by the border, which .finalImage's object-fit handles below. */
-    .finalImageFrame.museumFrame {
-      box-sizing: border-box;
-      border-width: var(--reveal-frame-border);
-      width: min(100%, calc(var(--reveal-max-h) * var(--reveal-ar-num, 1.3333)));
-      aspect-ratio: var(--reveal-ar, 4 / 3);
-      /* Belt and braces after the above: with no automatic minimum to
-         disagree with it, the height is the ratio's and nothing else's,
-         whatever any given engine thinks a flex item's minimum should be. */
-      min-height: 0;
-    }
-
-    /* Fills its frame. z-index keeps it above .skeleton's shimmer
-       pseudo-element (the frame keeps that class until the photo has finished
-       fading in over it, so the shimmer never flashes away to an empty white
-       frame), and the img's own white background is what hides the shimmer as
-       the fade progresses. transform: translateZ(0) for the same WebKit reason
-       as .menuTitle — this img had it via .museumFrame before the frame became
-       an element of its own.
-
-       object-fit: contain is the safe default — it never crops and never
-       stretches, which is what the rare puzzle whose --reveal-ar is only a
-       guessed 4/3 fallback (see mapPuzzleRow's comment) needs. But it also
-       leaves a couple of px of white down each side of every OTHER painting,
-       because the frame carries the ratio on its outer box (see above) so its
-       inner box is off by the border. Where the ratio came from the puzzle's
-       real stored dimensions, the mismatch is only that border artifact — a
-       fraction of a percent — so .finalImage.exact fills the frame edge to
-       edge instead, cropping those couple of px off a ~4000px-wide scan. */
-    .finalImage {
-      position: absolute;
-      inset: 0;
-      z-index: 1;
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-      background: white;
-      display: block;
-      opacity: 0;
-      transition: opacity 2250ms ease;
-      transform: translateZ(0);
-    }
-
-    .finalImage.exact {
-      object-fit: cover;
-    }
-
-    .finalImage.show {
-      opacity: 1;
-    }
-
-    #pnb-svg path {
-      cursor: pointer;
-      transition: fill 60ms linear;
-      -webkit-tap-highlight-color: transparent;
-      -webkit-touch-callout: none;
-      user-select: none;
-    }
-
-    #pnb-svg path[data-color-num="-1"] {
-      cursor: not-allowed;
-    }
-
-    @keyframes pnbWrongTap {
-      0% { opacity: 1; }
-      45% { opacity: 0.32; }
-      100% { opacity: 1; }
-    }
-
-    #pnb-svg path.pnb-wrong {
-      animation: pnbWrongTap 170ms ease;
-    }
-
-    @keyframes pnbCorrectFill {
-      0% { opacity: 0; }
-      100% { opacity: 1; }
-    }
-
-    #pnb-svg path.pnb-correct {
-      animation: pnbCorrectFill 260ms ease-out;
-    }
-
-    @keyframes pnbHintPulse {
-      0%, 100% { stroke: rgba(255, 90, 90, 0.95); stroke-width: 3; }
-      50% { stroke: rgba(255, 90, 90, 0.15); stroke-width: 6; }
-    }
-
-    #pnb-svg path.pnb-hint {
-      animation: pnbHintPulse 700ms ease-in-out 3;
-      paint-order: stroke;
-    }
-
-    /* Bottom palette bar styled as the wooden mixing-tray/shelf under the
-       easel (see .canvas above), rather than a plain white toolbar.
-       --text/--muted overridden here (inherited by paletteHeader/selected/
-       hintBtn) for contrast against the warm brown gradient — the swatches
-       themselves keep their own fixed white background/dark text
-       regardless (see .swatch below), so they stay legible either way. */
-    .palette {
-      --text: #fdf3e2;
-      --muted: #f0dcb4;
-      border-top: 3px solid #7a5220;
-      background: linear-gradient(180deg, #b9812f, #8f5f22);
-      padding: 10px 10px calc(16px + env(safe-area-inset-bottom, 0px));
-      box-sizing: border-box;
-      display: grid;
-      grid-template-rows: auto 1fr;
-      gap: 10px;
-      position: fixed;
-      left: 0;
-      right: 0;
-      bottom: var(--banner-h, 0px);
-      height: var(--palette-h);
-      z-index: 60;
-      box-shadow: 0 -6px 18px rgba(0,0,0,0.3);
-    }
-
-    .paletteHeader {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-
-    .selectedGroup {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .selectedChip {
-      width: 20px;
-      height: 20px;
-      border-radius: 6px;
-      border: 1px solid rgba(0,0,0,0.2);
-      display: none;
-      flex: none;
-    }
-
-    .selectedChip.show {
-      display: block;
-    }
-
-    .selected {
-      font-size: 13px;
-      color: var(--muted);
-      user-select: none;
-    }
-
-    .swatchesWrap {
-      position: relative;
-      min-width: 0;
-      min-height: 0;
-      height: 100%;
-    }
-
-    .swatches {
-      display: grid;
-      /* Row-major fill (1,2,3,4… across the top row, then continuing on the
-         second) instead of grid's default column-major fill (which packs
-         1,3,5… down the left column then 2,4,6… down the next, reading as
-         an odd/even split rather than in order) — needs an explicit column
-         count for a 2-row grid to actually wrap after that many items
-         instead of putting everything in one row; --swatch-cols is set by
-         buildSwatches from the actual number of colors (+ the cheat tile). */
-      grid-auto-flow: row;
-      grid-template-columns: repeat(var(--swatch-cols, 1), 84px);
-      grid-auto-rows: 84px;
-      gap: 10px;
-      overflow-x: auto;
-      overflow-y: hidden;
-      -webkit-overflow-scrolling: touch;
-      /* Top/right padding gives the .swatchCheck badge (which pokes outside
-         its .swatch's own box) room so this container's overflow-y: hidden
-         doesn't clip it. */
-      padding: 10px 10px 6px 0;
-      height: 100%;
-      box-sizing: border-box;
-    }
-
-    /* Edge fades signal there are more colors to scroll to — without them,
-       the row can look like a short, complete list on narrow screens. */
-    .edgeFade {
-      position: absolute;
-      top: 0;
-      bottom: 6px;
-      width: 34px;
-      pointer-events: none;
-      opacity: 0;
-      transition: opacity 200ms ease;
-      display: flex;
-      align-items: center;
-      font-size: 16px;
-      font-weight: 700;
-      color: var(--muted);
-      z-index: 5;
-    }
-
-    .edgeFade.show {
-      opacity: 1;
-    }
-
-    .edgeFade.left {
-      left: 0;
-      justify-content: flex-start;
-      background: linear-gradient(to right, #a9762e 45%, rgba(169,118,46,0));
-    }
-
-    .edgeFade.right {
-      right: 0;
-      justify-content: flex-end;
-      background: linear-gradient(to left, #a9762e 45%, rgba(169,118,46,0));
-    }
-
-    .swatch {
-      height: 84px;
-      border-radius: 14px;
-      border: 2px solid rgba(0,0,0,0.12);
-      background: #FFFFFF;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      position: relative;
-      user-select: none;
-      touch-action: manipulation;
-    }
-
-    .swatchInner {
-      width: 58px;
-      height: 58px;
-      border-radius: 14px;
-      border: 1px solid rgba(0,0,0,0.20);
-      box-shadow: inset 0 0 0 1px rgba(0,0,0,0.08);
-    }
-
-    .swatchNum {
-      font-weight: 750;
-      font-size: 13px;
-      color: rgba(0,0,0,0.88);
-      text-shadow: none;
-    }
-
-    .swatchCount {
-      font-weight: 650;
-      font-size: 12px;
-      color: rgba(0,0,0,0.70);
-      text-shadow: none;
-      opacity: 0.95;
-      line-height: 1;
-    }
-
-    .swatchCount.empty {
-      opacity: 0.35;
-    }
-
-    /* The cheat swatch's bottom label ("Udfyld (næsten) alt") is much
-       longer than a plain color count — shrink it and tighten the row's
-       gap so a two-line wrap still fits the swatch's fixed 84px height. */
-    .swatch.cheat {
-      gap: 3px;
-    }
-
-    .swatch.cheat .swatchCount {
-      font-size: 9px;
-      line-height: 1.15;
-      white-space: normal;
-      text-align: center;
-      padding: 0 2px;
-    }
-
-    .swatch.active {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(110,168,255,0.20);
-    }
-
-    .swatch:active {
-      transform: translateY(1px);
-    }
-
-    /* Completed colors move to the end of the row and dim, rather than
-       disappearing — they stay visible as a record of progress. */
-    .swatch.done {
-      order: 50;
-      opacity: 0.5;
-    }
-
-    .swatchCheck {
-      position: absolute;
-      top: -6px;
-      right: -6px;
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      background: #2a9d8f;
-      color: #fff;
-      font-size: 13px;
-      font-weight: 800;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.25);
-      opacity: 0;
-      transform: scale(0.5);
-      transition: opacity 200ms ease, transform 200ms ease;
-    }
-
-    .swatch.done .swatchCheck {
-      opacity: 1;
-      transform: scale(1);
-    }
-
-    .loading {
-      color: var(--muted);
-      font-size: 13px;
-      padding: 18px;
-      user-select: none;
-    }
-
-    .fitWarning {
-      position: fixed;
-      top: calc(var(--topbar-h) + 8px);
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 70;
-      background: #fff3cd;
-      color: #664d03;
-      border: 1px solid rgba(0,0,0,0.15);
-      border-radius: 10px;
-      padding: 8px 12px;
-      font-size: 12px;
-      max-width: calc(100vw - 24px);
-      box-shadow: 0 4px 16px rgba(0,0,0,0.2);
-      display: none;
-    }
-
-    .fitWarning.show {
-      display: block;
-    }
-
-    /* Temporary debug aid (see showDebugBanner): surfaces network/loading
-       failures that would otherwise fail silently behind the splash screen
-       (e.g. config.js's SUPABASE_URL pointing at a stale LAN IP). Deliberately
-       untranslated and technical (raw error + URL) rather than a polished
-       user-facing message — this is for diagnosing setup issues during
-       development, not the end-user error copy (that's errorGeneric/
-       errorNoActivePuzzle etc., shown separately). Above everything,
-       including the splash screen, so it's visible even if boot never
-       finishes. */
-    .debugBanner {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      z-index: 9999;
-      background: #b3261e;
-      color: #ffffff;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px;
-      line-height: 1.5;
-      padding: calc(10px + env(safe-area-inset-top, 0px)) 36px 10px 12px;
-      box-sizing: border-box;
-      white-space: pre-wrap;
-      word-break: break-word;
-      display: none;
-      max-height: 50vh;
-      overflow-y: auto;
-    }
-
-    .debugBanner.show {
-      display: block;
-    }
-
-    .debugBannerClose {
-      position: absolute;
-      top: calc(6px + env(safe-area-inset-top, 0px));
-      right: 8px;
-      width: 26px;
-      height: 26px;
-      border: none;
-      border-radius: 6px;
-      background: rgba(255,255,255,0.2);
-      color: #fff;
-      font-size: 16px;
-      line-height: 1;
-      cursor: pointer;
-    }
-
-    /* Production-mode counterpart to .debugBanner (see showProductionError):
-       a plain, translated "something went wrong" popup with no technical
-       detail, shown instead of the debug banner when
-       window.PNB_CONFIG.ENV === 'production'. Above everything, including
-       the splash screen, same as .debugBanner. */
-    .prodErrorOverlay {
-      position: fixed;
-      inset: 0;
-      z-index: 9999;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      background: rgba(0,0,0,0.5);
-      padding: 24px;
-      box-sizing: border-box;
-    }
-
-    .prodErrorOverlay.show {
-      display: flex;
-    }
-
-    .prodErrorBox {
-      background: #fff;
-      color: #1a1a1a;
-      border-radius: 12px;
-      padding: 20px;
-      max-width: 320px;
-      width: 100%;
-      text-align: center;
-      box-shadow: 0 8px 32px rgba(0,0,0,0.3);
-    }
-
-    .prodErrorBox #prodErrorText {
-      font-size: 15px;
-      line-height: 1.4;
-      margin-bottom: 16px;
-    }
-
-    .prodErrorClose {
-      border: none;
-      border-radius: 8px;
-      background: #1a1a1a;
-      color: #fff;
-      font-size: 14px;
-      padding: 10px 20px;
-      cursor: pointer;
-    }
-
-    /* Blocking "no internet" screen — see showOfflineOverlay. Shares the
-       .prodErrorOverlay box layout but needs its own actions (quit / open
-       a previously-downloaded painting), so it's a separate overlay rather
-       than reusing that one's single-button markup. */
-    .offlineOverlay {
-      position: fixed;
-      inset: 0;
-      z-index: 9999;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      background: rgba(0,0,0,0.5);
-      padding: 24px;
-      box-sizing: border-box;
-    }
-
-    .offlineOverlay.show {
-      display: flex;
-    }
-
-    .offlineBox {
-      background: #fff;
-      color: #1a1a1a;
-      border-radius: 12px;
-      padding: 24px 20px;
-      max-width: 340px;
-      width: 100%;
-      text-align: center;
-      box-shadow: 0 8px 32px rgba(0,0,0,0.3);
-    }
-
-    .offlineIcon {
-      font-size: 32px;
-      margin-bottom: 8px;
-    }
-
-    .offlineTitle {
-      font-size: 17px;
-      font-weight: 600;
-      margin-bottom: 8px;
-    }
-
-    .offlineMessage {
-      font-size: 14px;
-      line-height: 1.45;
-      color: #555;
-      margin-bottom: 18px;
-    }
-
-    .offlineActions {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .offlineUseDownloadedBtn,
-    .offlineTryAgainBtn {
-      border: none;
-      border-radius: 8px;
-      font-size: 14px;
-      padding: 11px 20px;
-      cursor: pointer;
-    }
-
-    .offlineUseDownloadedBtn {
-      background: #1a1a1a;
-      color: #fff;
-    }
-
-    .offlineTryAgainBtn {
-      background: #eee;
-      color: #1a1a1a;
-    }
-
-    /* Zoom affordance: one-time animated hint + persistent controls */
-    .zoomHint {
-      position: fixed;
-      left: 50%;
-      top: calc(var(--topbar-h) + 40%);
-      transform: translate(-50%, -50%);
-      z-index: 65;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 8px;
-      pointer-events: none;
-      opacity: 0;
-      transition: opacity 400ms ease;
-    }
-
-    .zoomHint.show {
-      opacity: 1;
-    }
-
-    .zoomHintIcon {
-      font-size: 40px;
-      animation: pnbPinch 1400ms ease-in-out infinite;
-      filter: drop-shadow(0 2px 8px rgba(0,0,0,0.35));
-    }
-
-    @keyframes pnbPinch {
-      0%, 100% { transform: scale(0.85); }
-      50% { transform: scale(1.15); }
-    }
-
-    .zoomHintText {
-      background: rgba(0,0,0,0.72);
-      color: #fff;
-      font-size: 13px;
-      font-weight: 600;
-      padding: 6px 12px;
-      border-radius: 999px;
-      white-space: nowrap;
-    }
-
-    .zoomControls {
-      position: fixed;
-      right: calc(12px + env(safe-area-inset-right, 0px));
-      bottom: calc(var(--palette-h) + var(--banner-h, 0px) + env(safe-area-inset-bottom, 0px) + 14px);
-      z-index: 55;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .zoomBtn {
-      width: 40px;
-      height: 40px;
-      border-radius: 12px;
-      border: 1px solid var(--stroke);
-      background: rgba(255,255,255,0.92);
-      box-shadow: 0 4px 14px rgba(0,0,0,0.18);
-      font-size: 18px;
-      font-weight: 700;
-      color: var(--text);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      user-select: none;
-      touch-action: manipulation;
-      cursor: pointer;
-    }
-
-    .zoomBtn:active {
-      transform: translateY(1px);
-    }
-
-    /* Back-to-menu button: reuses .zoomBtn's round look, pinned top-left
-       instead of bottom-right, only shown while a puzzle is open. */
-    .homeBtn {
-      position: fixed;
-      left: calc(12px + env(safe-area-inset-left, 0px));
-      top: calc(8px + env(safe-area-inset-top, 0px));
-      z-index: 56;
-      display: none;
-    }
-
-    .homeBtn.show {
-      display: flex;
-    }
-
-    /* Reserve room in the topbar so its text never sits under the fixed-position
-       back button — both are otherwise anchored to the same left edge. */
-    .topbar.hasBack {
-      padding-left: calc(60px + env(safe-area-inset-left, 0px));
-    }
-
-    .numbersToggleBtn {
-      position: fixed;
-      right: calc(12px + env(safe-area-inset-right, 0px));
-      top: calc(8px + env(safe-area-inset-top, 0px));
-      z-index: 56;
-      display: none;
-    }
-
-    .numbersToggleBtn.show {
-      display: flex;
-    }
-
-    .numbersToggleBtn.active {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(110,168,255,0.20);
-    }
-
-    /* Sits to the left of .numbersToggleBtn (40px button + 8px gap). */
-    .progressToggleBtn {
-      position: fixed;
-      right: calc(12px + 48px + env(safe-area-inset-right, 0px));
-      top: calc(8px + env(safe-area-inset-top, 0px));
-      z-index: 56;
-      display: none;
-    }
-
-    .progressToggleBtn.show {
-      display: flex;
-    }
-
-    .progressToggleBtn.active {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(110,168,255,0.20);
-    }
-
-    /* Mirrors .topbar.hasBack, reserving room on the right instead. */
-    .topbar.hasNumbersToggle {
-      padding-right: calc(60px + env(safe-area-inset-right, 0px));
-    }
-
-    /* Both toggle buttons show together, so reserve room for both. */
-    .topbar.hasNumbersToggle.hasProgressToggle {
-      padding-right: calc(108px + env(safe-area-inset-right, 0px));
-    }
-
-    /* In-app splash: painted over the native launch splash the instant the web
-       view can render anything (plain HTML/CSS, no JS needed), so the handoff
-       from native splash to app content has no gap to flash black/blank in.
-       Sits above absolutely everything, including the menu. */
-    .splashOverlay {
-      position: fixed;
-      inset: 0;
-      z-index: 300;
-      /* Flat color, not the tiled wallpaper texture the menu/archive use —
-         this needs to be up and matching the native launch splash on the
-         very first paint, with nothing left to load; a background-image
-         is one more thing that can lag a frame behind (a plain color never
-         pops in late) and the tile would need stretching or repeating at a
-         size that either blurs or visibly repeats behind the centered
-         mark anyway. */
-      background: #16231a;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 24px;
-      transition: opacity 220ms ease;
-    }
-
-    .splashOverlay.hide {
-      opacity: 0;
-      pointer-events: none;
-    }
-
-    /* The animated brand moment (logo mark + wordmark) is only for the
-       very first boot of a session — see boot()'s isFirstBoot. Every later
-       in-app menu<->puzzle navigation still needs the splash to mask the
-       reload it goes through (see showSplashForNavigation), but showing
-       the full branded splash — logo popping in, swatches starting a
-       fresh color-cycle animation — on every single navigation reads as
-       an attention-grabbing flash in its own right, not a neutral cover.
-       quickNav strips it down to a plain color wipe instead, which reads
-       as a fast transition rather than a distinct "screen" interrupting
-       the flow. */
-    .splashOverlay.quickNav .splashMark,
-    .splashOverlay.quickNav .splashTitle {
-      display: none;
-    }
-
-    /* quickNav's plain color wipe has nothing else moving on screen, so a
-       navigation that takes longer than a frame or two (the puzzle fetch +
-       SVG load in goToPuzzle/backToMenu) reads as the app having frozen
-       rather than as a transition in progress. This is the wipe's only
-       piece of motion — deliberately small and dim rather than the full
-       brand mark, so it reads as "still working" and not as a second
-       attention-grabbing flash. Hidden outside quickNav (the first boot's
-       .splashMark is already the loading affordance). */
-    .splashQuickNavDots {
-      display: none;
-      gap: 10px;
-    }
-
-    .splashOverlay.quickNav .splashQuickNavDots {
-      display: flex;
-    }
-
-    .splashQuickNavDots span {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: var(--muted);
-      animation: splashQuickNavPulse 1s ease-in-out infinite;
-    }
-
-    .splashQuickNavDots span:nth-child(2) { animation-delay: 0.15s; }
-    .splashQuickNavDots span:nth-child(3) { animation-delay: 0.3s; }
-
-    @keyframes splashQuickNavPulse {
-      0%, 80%, 100% { opacity: 0.3; transform: scale(0.7); }
-      40% { opacity: 1; transform: scale(1); }
-    }
-
-    .splashMark {
-      position: relative;
-      width: 160px;
-      height: 160px;
-    }
-
-    .splashSwatch {
-      position: absolute;
-      width: 76px;
-      height: 76px;
-      border-radius: 18px;
-      /* White, matching the app icon's own stroke around each square (and
-         .menuBrandSwatch's border: var(--bg) below) — it was matching the
-         splash's own dark background instead, which reads as a dark gap
-         rather than the icon's actual crisp white outline. */
-      border: 4px solid var(--bg);
-      /* A glossy highlight + pooled-shadow overlay on top of the animated
-         background-color below, so each chip reads as a blob of mixed
-         paint rather than a flat digital swatch. background-image is a
-         separate layer from background-color, so it doesn't interfere
-         with the keyframe animation driving the color underneath. */
-      background-image:
-        radial-gradient(circle at 30% 25%, rgba(255,255,255,0.45), rgba(255,255,255,0) 55%),
-        radial-gradient(circle at 75% 80%, rgba(0,0,0,0.22), rgba(0,0,0,0) 60%);
-      /* backwards: each swatch's staggered animation-delay (below) would
-         otherwise leave it with no background-color at all — transparent,
-         showing only its border — until its delay elapses, so the mark
-         visibly paints in stroke-first-then-fill over the first 0.6s
-         instead of appearing fully painted immediately. backwards applies
-         the 0% keyframe's color for the whole delay period too. */
-      animation: splashColorCycle 2.4s ease-in-out infinite backwards;
-    }
-
-    .splashSwatch:nth-child(1) { top: 0; left: 0; transform: rotate(-8deg); animation-delay: 0s; }
-    .splashSwatch:nth-child(2) { top: 0; right: 0; transform: rotate(10deg); animation-delay: 0.2s; }
-    .splashSwatch:nth-child(3) { bottom: 0; left: 0; transform: rotate(12deg); animation-delay: 0.4s; }
-    .splashSwatch:nth-child(4) { bottom: 0; right: 0; transform: rotate(-10deg); animation-delay: 0.6s; }
-
-    @keyframes splashColorCycle {
-      0% { background-color: #6ea8ff; }
-      25% { background-color: #d98e5f; }
-      50% { background-color: #8a6a4f; }
-      75% { background-color: #3a3a3a; }
-      100% { background-color: #6ea8ff; }
-    }
-
-    /* Wordmark font: a thin, wide-tracked Didone serif (Didot/Bodoni), the
-       classic high-fashion/museum wordmark look (e.g. the Louvre's own
-       logotype) — Didot ships as a system font on macOS/iOS, this app's
-       primary target, so no webfont load is needed; Bodoni MT/Georgia
-       cover other platforms reasonably. Shared by .splashTitle and
-       .menuTitle (see their markup). */
-    .splashTitle {
-      font-family: Didot, 'Bodoni MT', 'Playfair Display', Georgia, serif;
-      font-weight: 500;
-      font-size: 22px;
-      letter-spacing: 3px;
-      text-transform: uppercase;
-      color: var(--text);
-    }
-
-    /* The oversized initial cap (compare "LOUVRE"'s big L against the
-       smaller caps after it) — applied once, to the wordmark's actual
-       first letter, not repeated on "Maler"'s M. */
-    .brandMind::first-letter {
-      font-size: 1.35em;
-    }
-
-    /* Brand wordmark: "MESTER" plain, "MALER" painted in a vivid multi-color
-       gradient — like it was just filled in with a brush, tying the logo
-       to the actual mechanic. Shared by .splashTitle and .menuTitle (see
-       their markup); .brandMind is un-styled here (inherits the ambient
-       color — pale cream on the splash/menu screens' shared dark-green
-       backdrop, see .splashOverlay/.menuOverlay's --text override).
-       Several irregularly-placed radial blobs blended with multiply, on
-       top of the base sweep, instead of one perfectly even linear ramp —
-       reads as pooled/mixed oil paint rather than a flat digital fill. */
-    .brandFill {
-      background:
-        radial-gradient(70% 140% at 20% 30%, rgba(255,255,255,0.35), rgba(255,255,255,0) 55%),
-        radial-gradient(80% 160% at 55% 75%, #ff6b81 0%, rgba(255,107,129,0) 60%),
-        radial-gradient(90% 160% at 85% 25%, #ffd166 0%, rgba(255,209,102,0) 65%),
-        linear-gradient(115deg, #6ea8ff 0%, #ffb347 35%, #ff6b81 65%, #ffd166 100%);
-      background-blend-mode: overlay, multiply, multiply, normal;
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-    }
-
-    /* Menu screen: today's puzzle + history of past weeks, styled as a
-       museum gallery wall (see .museumFrame below) — a green wallpaper
-       texture behind gold-framed puzzle thumbnails. Sits above every other
-       overlay (.fitWarning is the highest existing z-index at 70).
-       Overrides --text/--muted here (CSS custom properties inherit down
-       through every descendant that already reads them) so the whole
-       screen re-themes for the dark wall without touching each rule. */
-    .menuOverlay,
-    .archiveOverlay,
-    .splashOverlay {
-      --text: #f3ead4;
-      --muted: #cdb98a;
-      --panel2: rgba(255,255,255,0.16);
-      --stroke: rgba(243,234,212,0.4);
-      /* color:inherit further down (menuArchiveBtn, archiveCloseBtn) only
-         inherits whatever color was already RESOLVED higher up the tree —
-         redefining the --text custom property here doesn't retroactively
-         change that. Setting color explicitly at this scope is what makes
-         the override actually reach inherit'd descendants. */
-      color: var(--text);
-    }
-
-    .menuOverlay {
-      position: fixed;
-      inset: 0;
-      z-index: 200;
-      /* Flat color, not the tiled wallpaper texture this used to have —
-         every menu<->puzzle navigation is a full page reload masked by
-         the splash overlay (see showSplashForNavigation), so this
-         background is what the splash fades into/out of on literally
-         every navigation. A background-image has to be (re)decoded on
-         each fresh document, which could still show as a flash of the
-         plain fallback color before the tile paints in — and the tile's
-         own average tone reads as a visibly different, more saturated
-         green than a flat swatch of the same nominal color, which is its
-         own flash even once decoded. A flat color painted identically
-         everywhere (splash, this, .archiveOverlay, .canvas.revealed) has
-         nothing to pop in and nothing to mismatch. */
-      background: #16231a;
-      box-sizing: border-box;
-      padding: calc(20px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) calc(20px + var(--banner-h, 0px) + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
-      overflow-y: auto;
-      /* opacity/pointer-events instead of display:none, so appearing can
-         fade in (see .show below) instead of popping straight to visible —
-         display can't be transitioned. Always laid out (position:fixed, so
-         this costs nothing layout-wise) but inert and invisible until shown. */
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 260ms ease;
-    }
-
-    .menuOverlay.show {
-      opacity: 1;
-      pointer-events: auto;
-    }
-
-    /* Soft dark vignette over the wallpaper texture, instead of flat color —
-       purely decorative (non-interactive), gives the wall a lit-museum
-       depth without competing with the frames on top of it for readability.
-       Scoped to these two overlays only; the painting canvas keeps its
-       matte --canvas-bg for contrast against the artwork.
-       Deliberately no `filter: blur()` here — a full-viewport blur is a real
-       rasterization cost (worse on low-power/mobile GPUs), and this is a
-       reload-based app so every menu<->puzzle navigation repaints it from
-       scratch. The soft edge instead comes from the gradient's own fade-to-
-       transparent stops, which the compositor renders directly with no blur
-       pass. */
-    .menuOverlay::before,
-    .archiveOverlay::before,
-    .splashOverlay::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      z-index: -1;
-      pointer-events: none;
-      /* Forces its own compositor layer — this is a `position: fixed`,
-         negative-z-index pseudo-element sitting directly over the boot
-         splash (.splashOverlay), which is exactly what debug/debug.MP4's
-         1.25-1.33s frames caught mid-flash: it briefly drops to flat
-         .splashOverlay background (#16231a) with no gradient for a frame
-         or two while the main thread is busy during boot. */
-      will-change: transform;
-      background:
-        radial-gradient(120% 70% at 50% -10%, rgba(255,255,255,0.10), rgba(255,255,255,0) 60%),
-        radial-gradient(140% 90% at 50% 110%, rgba(0,0,0,0.55), rgba(0,0,0,0) 55%),
-        linear-gradient(rgba(0,0,0,0.28), rgba(0,0,0,0.28));
-    }
-
-    /* TEMP DEBUG: disables just the splash's vignette (menuOverlay/
-       archiveOverlay keep theirs) to test whether removing it entirely
-       eliminates the flash seen in debug/debug.MP4. Revert by deleting
-       this rule once confirmed either way. */
-    .splashOverlay::before {
-      background: none;
-    }
-
-    .menuHeader {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      margin: 0 0 20px;
-    }
-
-    .menuBrandMark {
-      position: relative;
-      width: 40px;
-      height: 40px;
-      flex: none;
-    }
-
-    .menuBrandSwatch {
-      position: absolute;
-      width: 20px;
-      height: 20px;
-      border-radius: 6px;
-      border: 2px solid var(--bg);
-      /* Same paint-blob sheen as .splashSwatch, layered over each chip's
-         own flat background-color below. */
-      background-image:
-        radial-gradient(circle at 30% 25%, rgba(255,255,255,0.45), rgba(255,255,255,0) 55%),
-        radial-gradient(circle at 75% 80%, rgba(0,0,0,0.22), rgba(0,0,0,0) 60%);
-    }
-
-    .menuBrandSwatch:nth-child(1) { top: 0; left: 0; background-color: #6ea8ff; transform: rotate(-8deg); }
-    .menuBrandSwatch:nth-child(2) { top: 0; right: 0; background-color: #d98e5f; transform: rotate(10deg); }
-    .menuBrandSwatch:nth-child(3) { bottom: 0; left: 0; background-color: #8a6a4f; transform: rotate(12deg); }
-    .menuBrandSwatch:nth-child(4) { bottom: 0; right: 0; background-color: #3a3a3a; transform: rotate(-10deg); }
-
-    /* transform: translateZ(0) on .menuTitle/.museumFrame/.menuArchiveBtn
-       below: forces each onto its own compositor layer. Without it, WKWebView
-       on iOS (confirmed on both Simulator and a real iPad) sometimes lays
-       these out with completely correct size/position/background/text/
-       opacity — verified live via getBoundingClientRect/getComputedStyle,
-       and via Safari Web Inspector showing no console errors at all — but
-       never actually paints them; toggling a forced layer on the live
-       element in the Inspector made them appear instantly with no other
-       change. This is a WebKit compositing bug, not an app logic bug, so
-       there's nothing to fix in JS/data here — this dummy transform is the
-       workaround. Cheap and inert (no visible offset) but must stay on
-       every element that was seen going unpainted; if a new museum-framed
-       element starts silently not rendering, this is why. */
-    .menuTitle {
-      font-family: Didot, 'Bodoni MT', 'Playfair Display', Georgia, serif;
-      font-size: 24px;
-      font-weight: 500;
-      letter-spacing: 3px;
-      text-transform: uppercase;
-      color: #e8c877;
-      text-shadow: 0 2px 8px rgba(0,0,0,0.5);
-      margin: 0;
-      transform: translateZ(0);
-    }
-
-    /* Museum gallery-wall frame utility, shared by the home menu, archive
-       and completion-reveal screens. Two real-photo attempts (a plain
-       border-image sprite, then one with corrected rotation-based corner/
-       edge pairing) still didn't read as a convincing moulded frame at
-       arbitrary sizes, so this was briefly CSS-painted via a conic-gradient
-       border-image (16 color stops, 4 repeats) instead. `border-style: ridge`
-       gets the same "moulded, lit-from-one-side" bevel read from a single
-       border-color with no gradient and no border-image at all — kept as
-       the simpler/cheaper option even though the conic-gradient itself
-       turned out not to be the cause of the unpainted-layer bug (see the
-       transform: translateZ(0) comment on .menuTitle above — same bug hit
-       plain solid-color elements too). A thin dark trim ring (box-shadow,
-       so it doesn't consume a border slice) front and back of the bevel
-       completes the moulding "steps". Each numbered variant is a different
-       gold palette. */
-    .museumFrame {
-      box-sizing: border-box;
-      border-width: 8px;
-      border-style: ridge;
-      border-color: var(--frame-base, #c99a3f);
-      transform: translateZ(0);
-      box-shadow:
-        0 0 0 2px var(--frame-trim, #3c2508),
-        inset 0 0 0 2px var(--frame-trim, #3c2508),
-        0 12px 26px rgba(0,0,0,0.45);
-    }
-
-    .museumFrame1 {
-      --frame-shadow: #6b4515; --frame-base: #c99a3f; --frame-hi: #f6e0a3; --frame-trim: #3c2508;
-    }
-    .museumFrame2 {
-      --frame-shadow: #4a2e10; --frame-base: #b0822c; --frame-hi: #efc978; --frame-trim: #2a1a08;
-    }
-    .museumFrame3 {
-      --frame-shadow: #3c2c1a; --frame-base: #8f6e3c; --frame-hi: #ceab6c; --frame-trim: #221608;
-    }
-    .museumFrame4 {
-      --frame-shadow: #7a4f1a; --frame-base: #d19c3f; --frame-hi: #ffe6a8; --frame-trim: #4a2e0e;
-    }
-
-    /* Small brushed-steel label under a framed thumbnail, like a modern
-       engraved wall tag — a flat aluminum surface (a soft diagonal
-       brushed-metal grain plus a gentle overall gradient, not gold/brass),
-       square-cut corners, a soft lifted drop shadow, and plain left-aligned
-       sans text (bold name/number, lighter grey status line) instead of a
-       display serif — the clean, minimal look of a laser-etched museum
-       plate rather than an ornate cast one. */
-    .menuTodayBody,
-    .menuPlaque {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      position: relative;
-      box-sizing: border-box;
-      background:
-        repeating-linear-gradient(115deg,
-          rgba(255,255,255,0.5) 0px, rgba(255,255,255,0) 1px,
-          rgba(0,0,0,0) 2px, rgba(0,0,0,0.035) 3px),
-        linear-gradient(155deg, #f4f4f4 0%, #dcdcdc 40%, #ececec 62%, #cfcfcf 100%);
-      color: #1c1c1c;
-      padding: 6px 14px;
-      box-shadow:
-        0 6px 14px rgba(0,0,0,0.3),
-        inset 0 1px 0 rgba(255,255,255,0.7),
-        inset 0 -1px 0 rgba(0,0,0,0.12);
-    }
-
-    /* Today's hero plaque: full width of its (much bigger) thumb above it,
-       left-aligned. */
-    .menuTodayBody {
-      width: 100%;
-      align-items: flex-start;
-    }
-
-    /* Every archive/history plaque, by contrast, is a fixed width — just
-       wide enough for the longest status label ("Ikke startet") not to
-       clip — so all of them are the same size regardless of which status
-       or how short the puzzle number happens to be, centered under their
-       (also fixed-size) square thumb. */
-    .menuPlaque {
-      width: 108px;
-      align-items: center;
-    }
-
-    .menuPlaque .menuHistoryNumber,
-    .menuPlaque .menuStatus {
-      text-align: center;
-    }
-
-    .menuTodayHeading,
-    .menuHistoryNumber,
-    .menuStatus {
-      font-family: Roboto, ui-sans-serif, system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
-      position: relative;
-      text-align: left;
-    }
-
-    .menuStatus {
-      color: #444;
-    }
-
-    .menuTodayCard {
-      width: 100%;
-      /* Nearly full width of the menu column (see #menuTodayThumb) — up
-         from the old fixed 320px, which kept even a wide landscape
-         painting boxed down to a small square-ish thumbnail. */
-      max-width: 640px;
-      margin: 0 auto 30px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 12px;
-      background: none;
-      border: none;
-      padding: 0;
-      box-sizing: border-box;
-      text-align: center;
-      cursor: pointer;
-      touch-action: manipulation;
-      font: inherit;
-      color: inherit;
-    }
-
-    .menuTodayCard:active {
-      transform: translateY(1px);
-    }
-
-    .menuThumb {
-      object-fit: cover;
-      flex: none;
-      /* Off-white/vanilla, not a grayer beige — this is the passepartout
-         mat that shows around a contained painting (see .menuHistoryItem
-         .menuThumb) as well as the unpainted placeholder's own canvas
-         color (see .menuThumbBlank). */
-      background: #faf3df;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 30px;
-      color: #b8ac8f;
-      /* Border widths vary per item (3-14px, see the nth-child cycle below)
-         for a hand-hung look. Without border-box, that border is added on
-         top of width/height instead of eating into them, so a heavy-bordered
-         thumb's actual footprint balloons past its grid cell and visibly
-         spills into the next column/row — the layout "disordering" seen in
-         debug/disorder.png. */
-      box-sizing: border-box;
-    }
-
-    /* Unpainted-puzzle placeholder: a plain primed canvas rather than the
-       photographic reference image (see setMenuThumb). No opacity dimming
-       any more — an unstarted puzzle read as too muted/grayed-out, like it
-       was disabled rather than just waiting to be picked. */
-    .menuThumbBlank {
-      background: #faf3df !important;
-    }
-
-    /* Not-yet-started puzzle: a plain primed canvas isn't quite right either
-       — it reads as empty/missing rather than "waiting to be painted". This
-       is a static, inline sketch of a generic paint-by-numbers canvas (a
-       few outlined regions with number labels) rather than the puzzle's own
-       artwork — same reasoning as setMenuThumb's comment on why the real
-       reference image is never fetched just for a thumbnail, but here there
-       isn't even a real puzzle-specific image to show yet. Pure CSS/inline
-       SVG, no network request. */
-    .menuThumbUnpainted {
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect x='6' y='6' width='108' height='108' rx='4' fill='none' stroke='%23b8ac8f' stroke-width='2'/%3E%3Cpath d='M6,45 C30,30 50,55 75,40 C90,32 105,42 114,38' fill='none' stroke='%23b8ac8f' stroke-width='1.3'/%3E%3Cpath d='M20,6 C35,40 25,70 45,90 C55,100 40,114 30,114' fill='none' stroke='%23b8ac8f' stroke-width='1.3'/%3E%3Cpath d='M60,6 C75,25 65,55 90,65 C105,71 95,95 114,100' fill='none' stroke='%23b8ac8f' stroke-width='1.3'/%3E%3Cpath d='M6,85 C25,80 45,95 70,88 C85,84 100,95 114,90' fill='none' stroke='%23b8ac8f' stroke-width='1.3'/%3E%3Ctext x='16' y='33' font-family='sans-serif' font-size='11' fill='%23b8ac8f'%3E3%3C/text%3E%3Ctext x='56' y='63' font-family='sans-serif' font-size='11' fill='%23b8ac8f'%3E7%3C/text%3E%3Ctext x='83' y='103' font-family='sans-serif' font-size='11' fill='%23b8ac8f'%3E2%3C/text%3E%3Ctext x='28' y='108' font-family='sans-serif' font-size='11' fill='%23b8ac8f'%3E5%3C/text%3E%3C/svg%3E") !important;
-      background-size: 60% !important;
-      background-repeat: no-repeat !important;
-      background-position: center !important;
-    }
-
-    /* Today's active puzzle: the one thumbnail that shows the painting at
-       its own real shape rather than square — sized as large as it can be
-       without either dimension taking over the screen. width:100% (up to
-       .menuTodayCard's own max-width) plus max-height:50dvh, with no
-       explicit height, lets the browser's aspect-ratio-aware sizing (same
-       mechanism as a plain <img> with max-width/max-height) pick whichever
-       bound actually binds: a landscape painting fills the width and stops
-       well short of 50dvh tall, a portrait one hits the 50dvh ceiling and
-       ends up narrower than full width — see setHeroThumb for where the
-       real aspect-ratio value gets written in. */
-    #menuTodayThumb {
-      width: 100%;
-      height: auto;
-      max-height: 50dvh;
-      aspect-ratio: var(--hero-ar, 4 / 3);
-      border-width: 10px;
-      /* Same floor as .menuHistoryItem .menuThumb, same reason. */
-      min-width: 160px;
-      min-height: 120px;
-    }
-
-    .menuTodayHeading {
-      font-weight: 700;
-      font-size: 11px;
-      letter-spacing: 0.4px;
-      text-transform: uppercase;
-    }
-
-    .menuStatus {
-      font-size: 11px;
-      font-weight: 500;
-    }
-
-    .menuHistoryTitle {
-      font-size: 14px;
-      font-weight: 650;
-      color: var(--muted);
-      margin: 24px 0 0;
-    }
-
-    .menuHistorySubtitle {
-      font-size: 12px;
-      color: var(--muted);
-      opacity: 0.8;
-      margin: 2px 0 10px;
-    }
-
-    .menuHistoryStrip {
-      display: flex;
-      gap: 22px;
-      overflow-x: auto;
-      overflow-y: hidden;
-      scroll-snap-type: x proximity;
-      padding: 6px 2px 14px;
-      margin: 0 -2px;
-      -webkit-overflow-scrolling: touch;
-    }
-
-    /* On a screen wide enough to fit several cards per row (iPad and up), a
-       single horizontally-scrolling band wastes most of the screen's width
-       and height. Switch to a wrapping grid of several bands instead — same
-       cards, same click targets, just laid out to use the extra room. */
-    @media (min-width: 700px) {
-      .menuHistoryStrip {
-        display: grid;
-        /* Bumped up from 130px alongside the square-frame change below —
-           bigger, uniform square tiles mean fewer fit per row (4-ish on an
-           iPad-width screen), which is the intended trade for uniformity. */
-        grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-        row-gap: 26px;
-        column-gap: 18px;
-        overflow-x: visible;
-        overflow-y: visible;
-      }
-
-      .menuHistoryStrip .menuHistoryItem {
-        width: 100%;
-      }
-    }
-
-    .menuHistoryItem {
-      flex: none;
-      width: 150px;
-      scroll-snap-align: start;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 10px;
-      background: none;
-      border: none;
-      padding: 0;
-      box-sizing: border-box;
-      text-align: center;
-      cursor: pointer;
-      touch-action: manipulation;
-      font: inherit;
-      color: inherit;
-    }
-
-    .menuHistoryItem:active {
-      transform: translateY(1px);
-    }
-
-    /* Every archive/history frame is a plain square — the passepartout mat
-       (the plain vanilla .menuThumb background, see setMenuThumb) is what
-       absorbs each painting's own aspect ratio, rather than the frame
-       itself changing shape per painting like it used to. That's what
-       keeps the grid uniform and makes the skeleton/ghost placeholder
-       trivial (same fixed square, no per-item probing needed). An even
-       padding on every side (background-origin:content-box keeps the
-       contain-fit image out of it, so it reads as a mat rather than the
-       image just being small) means the mat shows all the way around even
-       on the axis a given painting's own shape already fills — deliberately
-       NOT using background-clip:content-box here, which would also clip
-       the background-COLOR to the same box and leave the padding
-       transparent instead of matted (visible as a black gap over the dark
-       menu wall behind it). Only these small tiles get a mat — the hero
-       thumb (#menuTodayThumb) and the finished-puzzle reveal image
-       deliberately don't, since showing the painting at its own real shape
-       is the whole point there. */
-    .menuHistoryItem .menuThumb {
-      width: 100%;
-      aspect-ratio: 1;
-      height: auto;
-      /* Floor so a width:100%/aspect-ratio box can't collapse to literally
-         nothing if it's ever computed against a bad/stale container width
-         (see wireViewportSizeSync) — a visibly-too-small frame is a much
-         better failure mode than an invisible, unclickable one. */
-      min-width: 60px;
-      min-height: 60px;
-      font-size: 20px;
-      color: #b8ac8f;
-      box-sizing: border-box;
-      background-origin: content-box;
-      padding: 10px;
-    }
-
-    /* Cycle 6 gold palettes and, separately, 7 border widths across the wall
-       by position — mismatched, coprime cycle lengths (42 unique
-       combinations before repeating) so neighbouring frames rarely match,
-       for a hand-hung, not-mass-produced feel, without needing per-item
-       random values from JS. Replaces an earlier alternating-rotation tilt,
-       which is gone now (frames hang straight). Both cycles deliberately
-       span a wide range — hue from pale champagne through classic yellow-
-       gold, amber, rose/copper, olive and deep bronze; width from a hair-
-       thin 3px up to a heavy 14px — rather than small tonal/size tweaks, so
-       the variation actually reads at a glance instead of just on close
-       inspection. */
-    .menuHistoryItem:nth-child(6n+1) .menuThumb { --frame-shadow: #6b4515; --frame-base: #c99a3f; --frame-hi: #f6e0a3; --frame-trim: #3c2508; }
-    .menuHistoryItem:nth-child(6n+2) .menuThumb { --frame-shadow: #4a2e10; --frame-base: #b0822c; --frame-hi: #efc978; --frame-trim: #2a1a08; }
-    .menuHistoryItem:nth-child(6n+3) .menuThumb { --frame-shadow: #7a6a42; --frame-base: #d8c48f; --frame-hi: #fff3d1; --frame-trim: #4a4026; }
-    .menuHistoryItem:nth-child(6n+4) .menuThumb { --frame-shadow: #6b3a2a; --frame-base: #c98a5a; --frame-hi: #f6c99a; --frame-trim: #3c1f14; }
-    .menuHistoryItem:nth-child(6n+5) .menuThumb { --frame-shadow: #5a4a1a; --frame-base: #a89050; --frame-hi: #e0cf8f; --frame-trim: #332a0e; }
-    .menuHistoryItem:nth-child(6n+6) .menuThumb { --frame-shadow: #7a4f1a; --frame-base: #d19c3f; --frame-hi: #ffe6a8; --frame-trim: #4a2e0e; }
-
-    .menuHistoryItem:nth-child(7n+1) .menuThumb { border-width: 3px; }
-    .menuHistoryItem:nth-child(7n+2) .menuThumb { border-width: 10px; }
-    .menuHistoryItem:nth-child(7n+3) .menuThumb { border-width: 5px; }
-    .menuHistoryItem:nth-child(7n+4) .menuThumb { border-width: 14px; }
-    .menuHistoryItem:nth-child(7n+5) .menuThumb { border-width: 6px; }
-    .menuHistoryItem:nth-child(7n+6) .menuThumb { border-width: 11px; }
-    .menuHistoryItem:nth-child(7n+7) .menuThumb { border-width: 4px; }
-
-    .menuHistoryNumber {
-      font-size: 11px;
-      font-weight: 700;
-    }
-
-    .menuHistoryItem .menuStatus {
-      font-size: 10px;
-    }
-
-    .menuHistoryEmpty {
-      font-size: 13px;
-      color: var(--muted);
-    }
-
-    /* Ghost/skeleton placeholders: shown wherever content is about to be
-       fetched and inserted, sized and positioned exactly like the real
-       content it stands in for, so swapping one for the other never
-       changes layout — that's what actually removes the "jump", not the
-       shimmer itself (which is just there to read as "loading" rather
-       than "broken/empty"). Reused for the menu's today-card thumb/status,
-       history strip cards, and the archive grid. */
-    .skeleton {
-      position: relative;
-      overflow: hidden;
-      background: rgba(255,255,255,0.08) !important;
-      background-image: none !important;
-    }
-
-    .skeleton::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background-image: linear-gradient(100deg,
-        rgba(255,255,255,0) 30%,
-        rgba(255,255,255,0.16) 50%,
-        rgba(255,255,255,0) 70%);
-      background-size: 200% 100%;
-      animation: pnbShimmer 1.6s ease-in-out infinite;
-    }
-
-    @keyframes pnbShimmer {
-      0% { background-position: 140% 0; }
-      100% { background-position: -140% 0; }
-    }
-
-    /* Text-shaped skeleton bar, standing in for a line of copy. */
-    .skeletonText {
-      display: inline-block;
-      height: 0.8em;
-      border-radius: 4px;
-      background: rgba(255,255,255,0.14);
-    }
-
-    .menuArchiveBtn {
-      display: block;
-      margin: 4px 0 0;
-      background: var(--panel2);
-      border: 1px solid var(--stroke);
-      border-radius: 999px;
-      padding: 10px 18px;
-      font: inherit;
-      font-weight: 650;
-      font-size: 13px;
-      color: var(--text);
-      cursor: pointer;
-      touch-action: manipulation;
-      /* See the transform: translateZ(0) comment on .menuTitle. */
-      transform: translateZ(0);
-    }
-
-    .privacyOptionsBtn {
-      display: block;
-      min-height: 44px;
-      margin: 8px auto 0;
-      padding: 8px 16px;
-      border: none;
-      background: none;
-      color: var(--text);
-      font: inherit;
-      font-size: 13px;
-      text-decoration: underline;
-      opacity: 0.8;
-      cursor: pointer;
-    }
-
-    .privacyOptionsBtn[hidden] { display: none; }
-
-    .menuArchiveBtn:active {
-      transform: translateY(1px);
-    }
-
-    /* Archive overlay: a flat grid of every past, numbered puzzle. Same
-       layering approach as .menuOverlay (fixed, above everything but below
-       nothing since it's only ever opened from the menu) — flat color for
-       the same reason, see .menuOverlay's comment. */
-    .archiveOverlay {
-      position: fixed;
-      inset: 0;
-      z-index: 210;
-      background: #16231a;
-      box-sizing: border-box;
-      padding: calc(20px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) calc(20px + var(--banner-h, 0px) + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
-      overflow-y: auto;
-      /* opacity/transform instead of display:none — see .menuOverlay's
-         identical reasoning. A small upward slide alongside the fade reads
-         as sliding the archive in, rather than the flat cut a display swap
-         gives, closing the same "jarring switch" gap the user pointed out. */
-      opacity: 0;
-      pointer-events: none;
-      transform: translateY(10px);
-      transition: opacity 260ms ease, transform 260ms ease;
-    }
-
-    .archiveOverlay.show {
-      opacity: 1;
-      pointer-events: auto;
-      transform: translateY(0);
-    }
-
-    .archiveHeader {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-
-    .archiveTitle {
-      font-size: 19px;
-      font-weight: 700;
-      margin: 0 0 2px;
-    }
-
-    .archiveSubtitle {
-      font-size: 13px;
-      color: var(--muted);
-    }
-
-    .archiveCloseBtn {
-      flex: none;
-      width: 32px;
-      height: 32px;
-      border-radius: 50%;
-      background: var(--panel2);
-      border: 1px solid var(--stroke);
-      color: var(--text);
-      font-size: 15px;
-      cursor: pointer;
-      touch-action: manipulation;
-    }
-
-    .archiveGrid {
-      margin-top: 18px;
-      display: grid;
-      /* See .menuHistoryStrip's matching @media rule — bigger, uniform
-         square tiles fit fewer per row (4-ish on iPad width), which is
-         the intended trade for the squared-off grid. */
-      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-      row-gap: 26px;
-      column-gap: 18px;
-    }
-
-    .archiveGrid .menuHistoryItem {
-      width: 100%;
-    }
-
-    .archiveEmpty {
-      font-size: 13px;
-      color: var(--muted);
-      text-align: center;
-      padding: 24px 0;
-    }
-
-    /* Hint button — a glowing lightbulb + label, like a museum guide's
-       pointer, rather than a text pill. */
-    .hintBtn {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 1px;
-      background: none;
-      border: none;
-      padding: 2px 8px;
-      user-select: none;
-      touch-action: manipulation;
-      cursor: pointer;
-    }
-
-    .hintBtnIconWrap {
-      position: relative;
-      width: 30px;
-      height: 30px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 24px;
-      line-height: 1;
-      filter: drop-shadow(0 0 5px rgba(255, 224, 130, 0.8));
-    }
-
-    .hintBtnBadge {
-      position: absolute;
-      top: -3px;
-      right: -7px;
-      min-width: 16px;
-      height: 16px;
-      padding: 0 3px;
-      box-sizing: border-box;
-      border-radius: 999px;
-      background: #d64545;
-      color: #fff;
-      font-size: 10px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.4);
-    }
-
-    .hintBtnLabel {
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--text);
-    }
-
-    .hintBtn:active {
-      transform: translateY(1px);
-    }
-
-    .hintBtn[disabled] {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-
-    /* Free hints exhausted: instead of looking disabled, invite a rewarded
-       ad — the badge (a hint count) no longer applies, so it's hidden. */
-    .hintBtn.hintBtnWatchAd .hintBtnBadge {
-      display: none;
-    }
-
-    .hintBtn.hintBtnWatchAd .hintBtnIconWrap {
-      filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.6));
-      opacity: 0.75;
-    }
-
-    /* ...except while an ad is actually loading (briefly disabled to block double-taps). */
-    .hintBtn.hintBtnWatchAd[disabled] {
-      opacity: 0.7;
-    }
-
-    /* Completion trivia panel — a full-size brushed-steel museum wall
-       label (matching the small .menuPlaque caption's material), sitting
-       in normal flow below the framed painting (see .svgWrap.revealed),
-       not a fixed bottom sheet covering it. Same aluminum grain, square-cut
-       corners and lifted drop shadow as .menuPlaque, just scaled up, with
-       left-aligned type (bold title, lighter subtitle/facts) instead of
-       the old centered serif placard — a clean laser-etched tag rather
-       than an ornate cast one. */
-    .triviaPanel {
-      --muted: #444;
-      font-family: Roboto, ui-sans-serif, system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
-      width: 100%;
-      max-width: 420px;
-      position: relative;
-      color: #1c1c1c;
-      background:
-        repeating-linear-gradient(115deg,
-          rgba(255,255,255,0.5) 0px, rgba(255,255,255,0) 1px,
-          rgba(0,0,0,0) 2px, rgba(0,0,0,0.035) 3px),
-        linear-gradient(155deg, #f4f4f4 0%, #dcdcdc 40%, #ececec 62%, #cfcfcf 100%);
-      box-shadow:
-        0 10px 28px rgba(0,0,0,0.4),
-        inset 0 1px 0 rgba(255,255,255,0.7),
-        inset 0 -1px 0 rgba(0,0,0,0.12);
-      padding: 16px 20px;
-      box-sizing: border-box;
-      opacity: 0;
-      transform: translateY(8px);
-      transition: opacity 420ms ease, transform 420ms ease;
-    }
-
-    .triviaPanel.show {
-      opacity: 1;
-      transform: translateY(0);
-    }
-
-    .triviaTitle {
-      font-weight: 700;
-      font-size: 18px;
-      letter-spacing: 0.1px;
-      text-align: left;
-      margin: 0;
-    }
-
-    .triviaArtist {
-      font-size: 13px;
-      color: var(--muted);
-      text-align: left;
-      margin: 3px 0 12px;
-    }
-
-    .triviaArtist a {
-      color: inherit;
-      text-decoration: underline;
-    }
-
-    .triviaGrid {
-      display: grid;
-      grid-template-columns: auto 1fr;
-      gap: 4px 12px;
-      font-size: 13px;
-      margin: 0 0 10px 0;
-    }
-
-    .triviaGrid dt {
-      color: var(--muted);
-      font-weight: 600;
-    }
-
-    .triviaGrid dd {
-      margin: 0;
-    }
-
-    .triviaFact {
-      font-size: 13px;
-      line-height: 1.45;
-      color: var(--text);
-    }
-
-    .triviaAiBlurb {
-      font-size: 13px;
-      line-height: 1.45;
-      color: var(--text);
-      background: rgba(255,255,255,0.6);
-      border: 1px solid rgba(0,0,0,0.12);
-      border-radius: 10px;
-      padding: 10px 12px;
-      margin: 0 0 12px;
-    }
-
-    .triviaAiDisclaimer {
-      font-size: 11px;
-      color: var(--muted);
-      margin-top: 6px;
-    }
-
-    .triviaLoading {
-      font-size: 13px;
-      color: var(--muted);
-    }
-  </style>
+  <link rel="stylesheet" href="app.css" />
 </head>
 <body>
-  <div class="app">
+  <!-- One icon family: 24 px grid, 2 px rounded stroke, currentColor. -->
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-stats" viewBox="0 0 24 24"><path d="M5 20v-7M12 20V4M19 20v-11"/></symbol>
+    <symbol id="i-numbers" viewBox="0 0 24 24"><path d="M3.500 6.500h17v11h-17zM8 9.500v5M12.500 9.500h3v2.200l-3 2.800h3.200"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-hint" viewBox="0 0 24 24"><path d="M9.500 18h5M10.500 21h3M9.300 15C9.300 13.500 6 12.800 6 9a6 6 0 0 1 12 0c0 3.800-3.300 4.500-3.300 6z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 9.300a2.700 2.700 0 1 0 0 5.400 2.700 2.700 0 0 0 0-5.400z"/></symbol>
+    <symbol id="i-pinch" viewBox="0 0 24 24"><path d="M9 15l-5 5M4 15.500V20h4.500M15 9l5-5M20 8.500V4h-4.500"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M4 5.500h16v13H4zM10 9.300v5.400l4.700-2.700z"/></symbol>
+    <!-- Drawn stand-in for a painting that is loading or has no data. -->
+    <symbol id="art-placeholder" viewBox="0 0 120 90" preserveAspectRatio="xMidYMid slice"><path d="M-5 58C18 44 34 62 58 52S100 36 126 46M-5 74c30-12 52 6 78-4s34-8 53-4M24 50c2-16 10-26 20-30s20 6 18 18-4 10-4 14M84 41c-2-12 4-20 12-22M8 20c8-6 18-4 22 2M88 14a7 7 0 1 0 14 0 7 7 0 1 0-14 0"/></symbol>
+  </svg>
+  <div class="app" id="app">
     <div class="debugBanner" id="debugBanner">
-      <button class="debugBannerClose" id="debugBannerClose" type="button" aria-label="Close">&times;</button>
+      <button class="debugBannerClose iconBtn" id="debugBannerClose" type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
       <div id="debugBannerText"></div>
     </div>
-    <div class="prodErrorOverlay" id="prodErrorOverlay">
-      <div class="prodErrorBox">
-        <div id="prodErrorText"></div>
-        <button class="prodErrorClose" id="prodErrorClose" type="button" data-i18n="errorPopupCloseLabel"></button>
+    <div class="prodErrorOverlay" id="prodErrorOverlay" role="alertdialog" aria-labelledby="prodErrorText">
+      <div class="quiet">
+        <img src="assets/owl/nodding.svg" alt="" />
+        <p id="prodErrorText"></p>
+        <button class="btn btnGold" id="prodErrorClose" type="button" data-i18n="errorPopupCloseLabel"></button>
       </div>
     </div>
-    <div class="offlineOverlay" id="offlineOverlay">
-      <div class="offlineBox">
-        <div class="offlineIcon" aria-hidden="true">📡</div>
-        <div class="offlineTitle" data-i18n="offlineTitle"></div>
-        <div class="offlineMessage" id="offlineMessageText"></div>
+    <div class="offlineOverlay" id="offlineOverlay" role="alertdialog" aria-labelledby="offlineTitle">
+      <div class="quiet">
+        <img src="assets/owl/asleep.svg" alt="" />
+        <h1 id="offlineTitle" data-i18n="offlineTitle"></h1>
+        <p id="offlineMessageText"></p>
         <div class="offlineActions">
-          <button class="offlineUseDownloadedBtn" id="offlineUseDownloadedBtn" type="button" data-i18n="offlineUseDownloadedButton" hidden></button>
-          <button class="offlineTryAgainBtn" id="offlineTryAgainBtn" type="button" data-i18n="offlineTryAgainLink"></button>
+          <button class="btn btnGold" id="offlineUseDownloadedBtn" type="button" data-i18n="offlineUseDownloadedButton" hidden></button>
+          <button class="btn btnQuiet" id="offlineTryAgainBtn" type="button" data-i18n="offlineTryAgainLink"></button>
         </div>
       </div>
     </div>
     <div class="splashOverlay" id="splashOverlay">
-      <div class="splashMark">
-        <div class="splashSwatch"></div>
-        <div class="splashSwatch"></div>
-        <div class="splashSwatch"></div>
-        <div class="splashSwatch"></div>
-      </div>
-      <div class="splashTitle"><span class="brandMind">Mester</span><span class="brandFill">Maler</span></div>
+      <svg class="splashMark" viewBox="0 0 240 240" aria-hidden="true">
+        <path class="body" d="M170 16C96 22 32 82 32 150c0 46 38 78 88 78s88-34 88-80c0-42-32-72-74-72-7 0-13 .7-19 2 12-15 32-25 58-29 26-4 24-35-3-33ZM136 172c-16 0-29-11-29-24s13-24 29-24 29 11 29 24-13 24-29 24Z" fill-rule="evenodd" stroke-width="15" stroke-linejoin="round"/>
+        <circle class="d1" cx="71" cy="139" r="16"/><circle class="d2" cx="86" cy="187" r="16"/><circle class="d3" cx="139" cy="201" r="14"/>
+      </svg>
+      <div class="wordmark">MesterMaler</div>
       <div class="splashQuickNavDots" aria-hidden="true"><span></span><span></span><span></span></div>
     </div>
 
-    <div class="menuOverlay" id="menuOverlay">
-      <div class="menuHeader">
-        <div class="menuBrandMark">
-          <div class="menuBrandSwatch"></div>
-          <div class="menuBrandSwatch"></div>
-          <div class="menuBrandSwatch"></div>
-          <div class="menuBrandSwatch"></div>
-        </div>
-        <h1 class="menuTitle"><span class="brandMind">Mester</span><span class="brandFill">Maler</span></h1>
+    <main class="menuOverlay" id="menuOverlay" inert>
+      <header class="brand"><img src="assets/logo/mark.svg" alt="" /><h1 class="menuTitle"><span class="brandMind">Mester</span><span class="brandFill">Maler</span></h1></header>
+      <div class="menuWall">
+        <section class="hero">
+          <div class="heroLight"></div>
+          <svg class="lamp" viewBox="0 0 190 34" fill="none" aria-hidden="true"><path class="arm" d="M95 34V14" stroke-width="5"/><rect class="shade" x="20" y="4" width="150" height="13" rx="6.500"/><rect class="shine" x="24" y="5.500" width="142" height="3" rx="1.500"/><rect class="bulb" x="32" y="16" width="126" height="3" rx="1.500"/></svg>
+          <button type="button" class="menuTodayCard" id="menuTodayCard">
+            <span id="menuTodayThumb"></span>
+            <span class="plaque" id="menuTodayPlaque" hidden></span>
+            <span class="btn btnGold" id="menuTodayAction" hidden></span>
+          </button>
+          <p class="heroMessage" id="menuTodayMessage" hidden></p>
+        </section>
+        <section>
+          <h2 class="sectionTitle" data-i18n="menuHistorySubtitle"></h2>
+          <div class="cards" id="menuHistoryStrip"></div>
+          <div class="menuFoot">
+            <button type="button" class="btn btnQuiet menuArchiveBtn" id="menuArchiveBtn"><span data-i18n="menuArchiveButton"></span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+            <button type="button" class="btnLink" id="aboutBtn" data-i18n="aboutTitle"></button>
+          </div>
+        </section>
       </div>
-      <button type="button" class="menuTodayCard" id="menuTodayCard">
-        <div class="menuThumb museumFrame1" id="menuTodayThumb">🎨</div>
-        <div class="menuTodayBody">
-          <div class="menuTodayHeading" data-i18n="menuTodayTitle"></div>
-          <div class="menuStatus" id="menuTodayStatus"></div>
-        </div>
-      </button>
-      <h2 class="menuHistoryTitle" data-i18n="menuHistoryTitle"></h2>
-      <div class="menuHistorySubtitle" data-i18n="menuHistorySubtitle"></div>
-      <div class="menuHistoryStrip" id="menuHistoryStrip"></div>
-      <button type="button" class="menuArchiveBtn" id="menuArchiveBtn" data-i18n="menuArchiveButton"></button>
-      <!-- Always visible (App Store requirement): opens the privacy policy in the
-           system browser, in the UI's language. -->
-      <button type="button" class="privacyOptionsBtn" id="privacyPolicyBtn" data-i18n="privacyPolicyButton"></button>
-      <!-- Revealed by admob.js only where the user's ad consent can be changed. -->
-      <button type="button" class="privacyOptionsBtn" id="privacyOptionsBtn" data-i18n="privacyOptionsButton" hidden></button>
-    </div>
+    </main>
 
-    <div class="archiveOverlay" id="archiveOverlay">
-      <div class="archiveHeader">
+    <section class="archiveOverlay" id="archiveOverlay" inert>
+      <header class="pageHead">
         <div>
-          <h1 class="archiveTitle" data-i18n="archiveTitle"></h1>
-          <div class="archiveSubtitle" data-i18n="archiveSubtitle"></div>
+          <h1 data-i18n="archiveTitle"></h1>
+          <p id="archiveSubtitle"></p>
         </div>
-        <button type="button" class="archiveCloseBtn" id="archiveCloseBtn" data-i18n-aria="archiveCloseLabel">✕</button>
+        <button type="button" class="iconBtn" id="archiveCloseBtn" data-i18n-aria="archiveCloseLabel"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </header>
+      <div class="filter" id="archiveFilter">
+        <button type="button" data-filter="all" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="filterAll"></span></button>
+        <button type="button" data-filter="started" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="menuStatusInProgress"></span></button>
+        <button type="button" data-filter="finished" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span data-i18n="filterFinished"></span></button>
       </div>
-      <div class="archiveGrid" id="archiveGrid"></div>
-    </div>
+      <div class="cards archiveGrid" id="archiveGrid"></div>
+    </section>
 
-    <div class="homeBtn zoomBtn" id="homeBtn" role="button" tabindex="0" data-i18n-aria="backToMenuLabel">←</div>
-    <div class="numbersToggleBtn zoomBtn" id="numbersToggleBtn" role="button" tabindex="0" aria-pressed="false" data-i18n-aria="numbersToggleLabel">🔢</div>
-    <div class="progressToggleBtn zoomBtn" id="progressToggleBtn" role="button" tabindex="0" aria-pressed="false" data-i18n-aria="progressToggleLabel">📊</div>
+    <section class="aboutOverlay" id="aboutOverlay" inert>
+      <div class="aboutBody">
+        <header class="pageHead">
+          <div><h1 data-i18n="aboutTitle"></h1></div>
+          <button type="button" class="iconBtn" id="aboutCloseBtn" data-i18n-aria="closeLabel"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </header>
+        <section><p data-i18n="aboutApp"></p><p data-i18n="aboutHow"></p></section>
+        <section><h2 data-i18n="aboutSmkTitle"></h2><p data-i18n="aboutSmk"></p><p><a href="https://www.smk.dk/" target="_blank" rel="noopener noreferrer">smk.dk</a></p></section>
+        <section class="maker"><img src="assets/owl/neutral.svg" alt="" /><div><h2 data-i18n="aboutMaker"></h2><p><a href="https://deklogeugler.dk/" target="_blank" rel="noopener noreferrer">deklogeugler.dk</a></p></div></section>
+        <section class="aboutLinks">
+          <!-- App Store requirement: opens the privacy policy in the system browser, in the UI's language. -->
+          <button type="button" class="btn btnQuiet" id="privacyPolicyBtn" data-i18n="privacyPolicyButton"></button>
+          <!-- Revealed by admob.js only where the user's ad consent can be changed. -->
+          <button type="button" class="btn btnQuiet" id="privacyOptionsBtn" data-i18n="privacyOptionsButton" hidden></button>
+        </section>
+      </div>
+    </section>
 
     <div class="fitWarning" id="fitWarning" data-i18n="fitWarning"></div>
-    <div class="topbar">
-      <!-- Deliberately doesn't show the painting's title/artist — it's a
-           surprise revealed only once the puzzle is finished, in the trivia
-           panel on completion. The
-           puzzle's serial number is shown though (set by setPuzzleTitle) —
-           it doesn't spoil anything, and makes it obvious which puzzle
-           you're looking at after opening one from the Archive/history. -->
+    <header class="topbar">
+      <button type="button" class="iconBtn" id="homeBtn" data-i18n-aria="backToMenuLabel"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button>
+      <!-- Only the number: title and artist are the surprise at the end. -->
       <div class="title" id="puzzleTitle"></div>
-      <div class="hint" data-i18n="topbarHint"></div>
-      <div class="topbarProgress" id="topbarProgress"><div class="topbarProgressFill" id="topbarProgressFill"></div></div>
-    </div>
+      <div class="topbarStat">
+        <div class="topbarProgress" id="topbarProgress"><div class="topbarProgressFill" id="topbarProgressFill"></div></div>
+        <span id="topbarPercent"></span>
+      </div>
+      <button type="button" class="iconBtn" id="progressToggleBtn" aria-pressed="false" data-i18n-aria="progressToggleLabel"><svg class="icon" aria-hidden="true"><use href="#i-stats"/></svg></button>
+      <button type="button" class="iconBtn" id="numbersToggleBtn" aria-pressed="false" data-i18n-aria="numbersToggleLabel"><svg class="icon" aria-hidden="true"><use href="#i-numbers"/></svg></button>
+    </header>
 
     <div class="canvas">
+      <svg class="easel" id="easel" aria-hidden="true"></svg>
       <div class="svgWrap" id="svgWrap">
         <div class="loading" id="loading" data-i18n="loading"></div>
       </div>
     </div>
 
     <div class="zoomHint" id="zoomHint">
-      <div class="zoomHintIcon">🤏</div>
-      <div class="zoomHintText" data-i18n="zoomHintText"></div>
-    </div>
-
-    <div class="zoomControls" id="zoomControls">
-      <div class="zoomBtn" id="zoomInBtn" role="button" tabindex="0" data-i18n-aria="zoomInLabel">+</div>
-      <div class="zoomBtn" id="zoomOutBtn" role="button" tabindex="0" data-i18n-aria="zoomOutLabel">–</div>
-      <div class="zoomBtn" id="zoomResetBtn" role="button" tabindex="0" data-i18n-aria="zoomResetLabel">⤢</div>
+      <svg class="icon" aria-hidden="true"><use href="#i-pinch"/></svg>
+      <div data-i18n="zoomHintText"></div>
     </div>
 
     <div class="palette">
       <div class="paletteHeader">
         <div class="selectedGroup">
           <div class="selectedChip" id="selectedChip"></div>
-          <div class="selected" id="selectedLabel" data-i18n="selectedNone"></div>
-        </div>
-        <div class="hintBtn" id="hintBtn" role="button" tabindex="0" data-i18n-aria="hintButtonLabel">
-          <div class="hintBtnIconWrap">
-            <div class="hintBtnIcon" aria-hidden="true">💡</div>
-            <div class="hintBtnBadge" id="hintBtnBadge"></div>
+          <div>
+            <div class="selected" id="selectedLabel" data-i18n="selectedNone" aria-live="polite"></div>
+            <div class="selectedLeft" id="selectedLeft"></div>
           </div>
-          <div class="hintBtnLabel" id="hintBtnLabel"></div>
+        </div>
+        <div class="tools">
+          <img class="hintOwl" id="hintOwl" src="assets/owl/pointing.svg" alt="" />
+          <button type="button" class="hintBtn" id="hintBtn" data-i18n-aria="hintButtonLabel">
+            <svg class="icon" aria-hidden="true"><use id="hintBtnIcon" href="#i-hint"/></svg>
+            <span id="hintBtnLabel" data-i18n="hintButtonStatic"></span>
+            <span class="hintBtnBadge" id="hintBtnBadge"></span>
+          </button>
+          <div class="zoomControls" id="zoomControls">
+            <button type="button" class="iconBtn" id="zoomOutBtn" data-i18n-aria="zoomOutLabel"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+            <button type="button" class="iconBtn" id="zoomResetBtn" data-i18n-aria="zoomResetLabel"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg></button>
+            <button type="button" class="iconBtn" id="zoomInBtn" data-i18n-aria="zoomInLabel"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+          </div>
         </div>
       </div>
       <div class="swatchesWrap">
         <div class="swatches" id="swatches"></div>
-        <div class="edgeFade left" id="swatchFadeLeft" aria-hidden="true">‹</div>
-        <div class="edgeFade right" id="swatchFadeRight" aria-hidden="true">›</div>
+        <div class="scrollMark" id="swatchScroll" aria-hidden="true"></div>
       </div>
     </div>
   </div>
 
   <script src="config.js"></script>
   <script src="admob.js"></script>
+  <script src="thumbs.js"></script>
   <script>
     // SUPABASE_URL and the public key come from config.js (local dev) or
     // the config that scripts/release.js generates.
@@ -2647,19 +640,25 @@
       }
     }
 
-    // A puzzle's number (its 1-based position in the full rotation schedule,
-    // same definition as fetchNumberedPuzzleHistory) shown in the topbar so
-    // reopening an old puzzle from the menu/Archive makes it obvious which
-    // one you're looking at. Doesn't spoil title/artist — just a serial
-    // number — so unlike those it's safe to show immediately.
+    // A puzzle's number is its 1-based position in the full rotation schedule. It
+    // gives nothing away, so the toolbar can show it. Remembered for offline use.
     async function fetchPuzzleNumber(puzzleId) {
-      const rows = await supabaseSelect('rotation_schedule', {
-        select: 'puzzles(id)',
-        order: 'active_from.asc',
-        limit: '1000',
-      });
-      const idx = rows.findIndex((row) => row.puzzles && row.puzzles.id === puzzleId);
-      return idx === -1 ? null : idx + 1;
+      const cacheKey = `pnb_cache_number_${puzzleId}`;
+      try {
+        const rows = await supabaseSelect('rotation_schedule', {
+          select: 'puzzles(id)',
+          order: 'active_from.asc',
+          limit: '1000',
+        });
+        const idx = rows.findIndex((row) => row.puzzles && row.puzzles.id === puzzleId);
+        if (idx === -1) return null;
+        writeJsonCache(cacheKey, idx + 1);
+        return idx + 1;
+      } catch (err) {
+        const cached = readJsonCache(cacheKey);
+        if (cached) return cached;
+        throw err;
+      }
     }
 
     function setPuzzleTitle(number) {
@@ -2673,72 +672,53 @@
       document.title = label;
     }
 
-    // Past puzzles, newest first, each labeled by its release order ("#N")
-    // rather than its date. Deliberately doesn't select the painting's
-    // title/artist: history rows are labeled by number only, so browsing the
-    // list itself doesn't spoil a puzzle before it's opened.
-    //
-    // A puzzle's number is its 1-based position in the *entire* rotation
-    // schedule ordered by active_from ascending (#1 = the very first puzzle
-    // ever scheduled), so it stays stable as new puzzles get appended to the
-    // end every week — it's computed from position, not stored, so this always
-    // fetches the full schedule (including not-yet-active future rows, which
-    // are then filtered out below) rather than just the "limit" requested.
-    // Falls back to the last successfully fetched list (see the offline
-    // cache above) if the network is down, same as fetchActivePuzzle — the
-    // archive/history strip still shows whatever was last synced instead of
-    // going empty.
-    async function fetchNumberedPuzzleHistory() {
+    // Every puzzle released so far, newest first, including the current one. The
+    // number is the position in the whole schedule, so it never changes. Title and
+    // artist come along for the plaques of finished paintings; fillPlaque never
+    // shows them on an unfinished one. Falls back to the last synced list offline
+    // (a list saved by an older version has fewer fields, see fillPicture).
+    async function fetchReleasedPuzzles() {
       const cacheKey = 'pnb_cache_history';
+      const released = (rows) => { const now = Date.now(); return rows.filter((row) => !row.activeFrom || Date.parse(row.activeFrom) <= now); };
       try {
         const rows = await supabaseSelect('rotation_schedule', {
-          select: 'id,active_until,puzzles(id,reference_png_storage_path,reference_thumbnail_storage_path)',
+          select: `id,active_from,active_until,puzzles(${PUZZLE_FIELDS},reference_thumbnail_storage_path)`,
           order: 'active_from.asc',
           limit: '1000',
         });
-        const nowIso = new Date().toISOString();
-        const numbered = rows.map((row, i) => ({
-          puzzleId: row.puzzles.id,
+        const result = released(rows.map((row, i) => ({
+          ...mapPuzzleRow(row.puzzles),
           number: i + 1,
+          activeFrom: row.active_from,
           activeUntil: row.active_until,
-          // Grid/strip tiles only need a small preview — see setMenuThumb's comment on
-          // why the full reference photo (~19MB) is deliberately avoided here. No
-          // fallback to reference_png_storage_path when the thumbnail hasn't been
-          // generated yet (empty string, not null, is what an ungenerated column
-          // currently holds — see mestermaler-db): falling back silently defeats the
-          // whole point of this column and was confirmed to reproduce the exact
-          // real-device rendering crash this comment warns about, multiplied by
-          // every history/archive item on screen at once. setMenuThumb treats a
-          // missing URL as "no preview yet" rather than fetching the original.
-          referenceImageUrl: row.puzzles.reference_thumbnail_storage_path
-            ? storagePublicUrl(row.puzzles.reference_thumbnail_storage_path)
-            : null,
-        }));
-        const result = numbered.filter((row) => row.activeUntil <= nowIso).reverse();
+          // Cards use this small preview, never the full photo: those are up to 19 MB,
+          // and a wall of them has crashed rendering on a real iPad.
+          thumbnailUrl: row.puzzles.reference_thumbnail_storage_path ? storagePublicUrl(row.puzzles.reference_thumbnail_storage_path) : null,
+        }))).reverse();
         writeJsonCache(cacheKey, result);
         return result;
       } catch (err) {
         const cached = readJsonCache(cacheKey);
-        if (cached) return cached;
+        if (cached) return released(cached);
         throw err;
       }
     }
 
-    // The menu's history strip: on a narrow phone screen this is one
-    // horizontally-scrolling row, so a handful is plenty — but on a wider
-    // screen (see the .menuHistoryStrip media query) it wraps into several
-    // rows, so a larger recent-history slice actually fills the space
-    // instead of leaving it mostly empty. The full history is always one tap
-    // away via the Archive regardless.
-    async function fetchRecentPuzzleHistory() {
-      return (await fetchNumberedPuzzleHistory()).slice(0, 20);
+    // The menu and the archive share one request per page load.
+    let releasedPromise = null;
+    function releasedPuzzles() {
+      if (!releasedPromise) {
+        releasedPromise = fetchReleasedPuzzles();
+        releasedPromise.catch(() => { releasedPromise = null; });
+      }
+      return releasedPromise;
     }
 
-    // The full archive: every past puzzle, flat (no date-based grouping —
-    // puzzles are numbered, not dated, so there's nothing to group by).
-    function fetchPuzzleArchive() {
-      return fetchNumberedPuzzleHistory();
+    function isPast(row) {
+      return Date.parse(row.activeUntil) <= Date.now();
     }
+
+
 
     // Per-puzzle painting progress, kept client-side only (no user accounts).
     // { [puzzleId]: { painted: number[], completed: boolean } } — `painted`
@@ -3256,102 +1236,82 @@
       return { reset, setScale, stepScale, focusOnLocalPoint, getScale: () => state.scale };
     }
 
+    const DAB_SHAPES = [
+      'M30 4C46 1 60 12 59 28 58 44 47 53 31 52 14 52 2 43 3 27 4 13 14 6 30 4Z',
+      'M27 5C44 2 58 9 60 24 61 41 48 50 34 53 18 55 4 46 3 30 2 16 12 8 27 5Z',
+      'M34 3C49 4 60 15 58 31 57 46 43 54 28 52 12 51 1 41 4 25 6 11 19 3 34 3Z',
+    ];
+
+    function iconSvg(name) {
+      return `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+    }
+
+    // A dab of paint in the puzzle's own colour.
+    function dabSvg(num, color) {
+      return `<svg class="dab" viewBox="0 0 62 56" aria-hidden="true"><path class="edge" d="${DAB_SHAPES[Number(num) % DAB_SHAPES.length]}" fill="${color}"/><path class="shine" d="M15 17C20 11 28 9 36 10"/></svg>`;
+    }
+
     function buildSwatches(palette) {
       const swatches = document.getElementById('swatches');
       swatches.innerHTML = '';
-      // +1 for the cheat tile always appended after the real colors below —
-      // see .swatches' comment on why an explicit column count is needed at
-      // all for row-major (1,2,3…) instead of column-major (1,3,5…) fill.
-      swatches.style.setProperty('--swatch-cols', String(Math.ceil((palette.length + 1) / 2)));
+      // Two rows in portrait, filled row by row (1, 2, 3 …), which needs an explicit
+      // column count. +2 for the cheat tile, which is two columns wide.
+      swatches.style.setProperty('--swatch-cols', String(Math.ceil((palette.length + 2) / 2)));
       const counterByNum = new Map();
       for (const c of palette) {
-        const el = document.createElement('div');
+        const el = document.createElement('button');
+        el.type = 'button';
         el.className = 'swatch';
-        el.setAttribute('role', 'button');
-        el.setAttribute('tabindex', '0');
         el.setAttribute('aria-label', t('colorAriaLabel', { num: c.num }));
+        el.setAttribute('aria-pressed', 'false');
         el.dataset.num = String(c.num);
         el.dataset.rgb = cssRgb(c.rgb);
-
-        const inner = document.createElement('div');
-        inner.className = 'swatchInner';
-        inner.style.background = cssRgb(c.rgb);
-
-        const num = document.createElement('div');
-        num.className = 'swatchNum';
-        num.textContent = String(c.num);
-
-        const count = document.createElement('div');
-        count.className = 'swatchCount empty';
-        count.textContent = '';
-        count.dataset.num = String(c.num);
-        counterByNum.set(c.num, count);
-
-        const check = document.createElement('div');
-        check.className = 'swatchCheck';
-        check.textContent = '✓';
-
-        // Layout: number (top), color square (middle), counter (bottom)
-        el.appendChild(num);
-        el.appendChild(inner);
-        el.appendChild(count);
-        el.appendChild(check);
+        el.innerHTML = `${dabSvg(c.num, cssRgb(c.rgb))}<span class="swatchNum"></span><span class="swatchCount"></span><span class="swatchCheck">${iconSvg('check')}</span>`;
+        el.querySelector('.swatchNum').textContent = String(c.num);
+        counterByNum.set(c.num, el.querySelector('.swatchCount'));
         swatches.appendChild(el);
       }
 
-      // Add a cheat button at the end — always after any completed colors.
-      const cheat = document.createElement('div');
+      // The cheat button always comes last, after any finished colours.
+      const cheat = document.createElement('button');
+      cheat.type = 'button';
       cheat.className = 'swatch cheat';
-      cheat.style.order = '100';
       cheat.id = 'cheatBtn';
-      cheat.setAttribute('role', 'button');
-      cheat.setAttribute('tabindex', '0');
       cheat.setAttribute('aria-label', t('cheatAriaLabel'));
-
-      const cheatTop = document.createElement('div');
-      cheatTop.className = 'swatchNum';
-      cheatTop.textContent = t('cheatTop');
-
-      const cheatMid = document.createElement('div');
-      cheatMid.className = 'swatchInner';
-      cheatMid.style.background = '#FFFFFF';
-      cheatMid.style.borderStyle = 'dashed';
-      cheatMid.style.borderColor = 'rgba(0,0,0,0.25)';
-
-      const cheatBottom = document.createElement('div');
-      cheatBottom.className = 'swatchCount';
-      cheatBottom.textContent = t('cheatBottom');
-
-      cheat.appendChild(cheatTop);
-      cheat.appendChild(cheatMid);
-      cheat.appendChild(cheatBottom);
+      cheat.innerHTML = '<span class="swatchNum"></span><span class="swatchCount"></span>';
+      cheat.querySelector('.swatchNum').textContent = t('cheatTop');
+      cheat.querySelector('.swatchCount').textContent = t('cheatBottom');
       swatches.appendChild(cheat);
 
       return counterByNum;
     }
 
-    // The swatch row scrolls horizontally, but on a narrow phone only ~4
-    // colors fit on screen at once — without a cue, it can look like the
-    // whole palette rather than a scrollable strip. Edge fades signal
-    // there's more in whichever direction still has content, and a one-time
-    // nudge scroll (per browser) makes the scrollability unmistakable.
+    // The palette scrolls sideways in portrait and down in landscape. Three cues
+    // show it: the last swatch is cut in half by the tray's edge, a small mark
+    // shows how far along you are, and the row nudges once on first use.
     function wireSwatchScrollHints(swatchesEl) {
-      const leftFade = document.getElementById('swatchFadeLeft');
-      const rightFade = document.getElementById('swatchFadeRight');
-      if (!leftFade || !rightFade) return;
+      const mark = document.getElementById('swatchScroll');
 
       function update() {
-        const hasOverflow = swatchesEl.scrollWidth > swatchesEl.clientWidth + 1;
-        leftFade.classList.toggle('show', hasOverflow && swatchesEl.scrollLeft > 4);
-        rightFade.classList.toggle(
-          'show',
-          hasOverflow && swatchesEl.scrollLeft < swatchesEl.scrollWidth - swatchesEl.clientWidth - 4
-        );
+        const sideways = swatchesEl.scrollWidth > swatchesEl.clientWidth + 1;
+        const view = sideways ? swatchesEl.clientWidth : swatchesEl.clientHeight;
+        const full = sideways ? swatchesEl.scrollWidth : swatchesEl.scrollHeight;
+        const at = sideways ? swatchesEl.scrollLeft : swatchesEl.scrollTop;
+        mark.classList.toggle('show', full > view + 1);
+        mark.style.setProperty('--part', String(Math.min(1, view / full)));
+        mark.style.setProperty('--at', String(Math.max(0, at / full)));
+      }
+
+      function layout() {
+        const room = swatchesEl.clientWidth - 20;
+        const across = Math.max(3.5, Math.floor(room / 88 - 0.45) + 0.55);
+        swatchesEl.style.setProperty('--sw', `${(room / across).toFixed(1)}px`);
+        update();
       }
 
       swatchesEl.addEventListener('scroll', update, { passive: true });
-      window.addEventListener('resize', update);
-      update();
+      window.addEventListener('resize', layout);
+      layout();
 
       let seen = false;
       try { seen = localStorage.getItem('pnb_swatch_hint_seen') === '1'; } catch (_e) { /* ignore */ }
@@ -3364,24 +1324,30 @@
       }
     }
 
+    function showSelectedLeft(swatch) {
+      const el = document.getElementById('selectedLeft');
+      if (!swatch || !swatch.dataset.left) { el.textContent = ''; return; }
+      el.textContent = swatch.classList.contains('done') ? t('menuStatusCompleted') : t('colorLeft', { count: swatch.dataset.left });
+    }
+
     function setSwatchCount(counterByNum, colorNum, painted, total) {
       const el = counterByNum.get(colorNum);
       if (!el) return;
+      const swatch = el.closest('.swatch');
       if (!total || total <= 0) {
         el.textContent = '';
-        el.classList.add('empty');
         return;
       }
-      el.textContent = `${painted}/${total}`;
-      el.classList.remove('empty');
-
-      // When a color is fully completed, move its swatch to the end of the
-      // row and mark it done instead of hiding it — keeps a visible record
-      // of progress rather than making colors vanish.
-      const swatch = el.closest('.swatch');
-      if (swatch && swatch.id !== 'cheatBtn') {
-        swatch.classList.toggle('done', painted >= total);
-      }
+      const left = Math.max(0, total - painted), done = left === 0;
+      el.textContent = String(left);
+      swatch.dataset.left = String(left);
+      swatch.classList.toggle('done', done);
+      swatch.setAttribute('aria-label', `${t('colorAriaLabel', { num: colorNum })}, ${done ? t('menuStatusCompleted') : t('colorLeft', { count: left })}`);
+      // Finished colours move to the back, but never the one in use: that waits
+      // until another colour is picked (see wirePaletteSelection).
+      const inUse = swatch.classList.contains('active');
+      if (!inUse) swatch.classList.toggle('back', done);
+      else showSelectedLeft(swatch);
     }
 
     function wirePaletteSelection() {
@@ -3393,13 +1359,17 @@
       const swatches = document.getElementById('swatches');
 
       function setSelected(el) {
-        for (const node of swatches.querySelectorAll('.swatch')) node.classList.remove('active');
-        el.classList.add('active');
+        for (const node of swatches.querySelectorAll('.swatch:not(.cheat)')) {
+          node.classList.toggle('active', node === el);
+          node.setAttribute('aria-pressed', String(node === el));
+          node.classList.toggle('back', node !== el && node.classList.contains('done'));
+        }
         selectedNum = el.dataset.num;
         selectedRgb = el.dataset.rgb;
-        selectedLabel.textContent = t('selectedNum', { num: selectedNum });
-        selectedChip.style.background = selectedRgb;
+        selectedLabel.textContent = t('colorAriaLabel', { num: selectedNum });
+        selectedChip.innerHTML = dabSvg(selectedNum, selectedRgb);
         selectedChip.classList.add('show');
+        showSelectedLeft(el);
         // Bring the chosen swatch into view — with many colors in the row,
         // the active one can otherwise end up scrolled off to either side.
         el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
@@ -3407,17 +1377,7 @@
 
       swatches.addEventListener('click', (e) => {
         const el = e.target.closest('.swatch');
-        if (!el) return;
-        if (el.id === 'cheatBtn') return;
-        setSelected(el);
-      });
-
-      swatches.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        const el = e.target.closest('.swatch');
-        if (!el) return;
-        e.preventDefault();
-        if (el.id === 'cheatBtn') return;
+        if (!el || el.id === 'cheatBtn') return;
         setSelected(el);
       });
 
@@ -3487,6 +1447,8 @@
       const item = data.items && data.items[0];
       if (!item) throw new Error(`No SMK data for ${objectNumber}`);
 
+      // Our own titles are in English; SMK also has the Danish one.
+      const smkTitle = LANG === 'da' ? ((item.titles || []).map((entry) => entry.title).find(Boolean) || '') : '';
       const production = (item.production && item.production[0]) || {};
       const year = (item.production_date && item.production_date[0] && item.production_date[0].period) || '';
       const style = (item.object_names || []).map((o) => o.name).filter(Boolean).join(', ');
@@ -3529,102 +1491,74 @@
         funFact = t('triviaFunFactMedium', { artist: artistName, medium });
       }
 
-      return { year, period, style, medium, funFact, wikidataUrl };
+      return { title: smkTitle, year, period, style, medium, funFact, wikidataUrl };
     }
 
-    function renderTriviaPanel(svgWrap, puzzle) {
-      const panel = document.createElement('div');
-      panel.className = 'triviaPanel';
-      panel.id = 'triviaPanel';
+    // SMK's facts about a painting, kept on the device once fetched so the plaque
+    // of a finished painting also works offline.
+    function factsCacheKey(puzzle) {
+      return `pnb_cache_facts_${LANG}_${puzzle.smkObjectNumber}`;
+    }
+    async function loadPaintingFacts(puzzle) {
+      const cached = readJsonCache(factsCacheKey(puzzle));
+      if (cached) return cached;
+      const facts = await fetchPaintingTrivia(puzzle.smkObjectNumber, puzzle.title, puzzle.artist);
+      writeJsonCache(factsCacheKey(puzzle), facts);
+      return facts;
+    }
 
-      const title = document.createElement('div');
-      title.className = 'triviaTitle';
-      title.textContent = puzzle.title || t('triviaUntitled');
+    // The engraving of a finished painting: title, then artist and year. Only what
+    // is known: without SMK's answer the title is our own and the year is left out.
+    function engravePlaque(el, puzzle, facts) {
+      el.textContent = '';
+      const title = document.createElement('b');
+      title.textContent = (facts && facts.title) || puzzle.title || t('triviaUntitled');
+      const by = document.createElement('span');
+      by.textContent = [puzzle.artist, facts && facts.year].filter(Boolean).join(', ');
+      el.append(title, by);
+    }
 
-      const artist = document.createElement('div');
-      artist.className = 'triviaArtist';
-      artist.textContent = puzzle.artist || '';
-
-      const loading = document.createElement('div');
-      loading.className = 'triviaLoading';
-      loading.textContent = t('triviaLoading');
-
-      panel.appendChild(title);
-      panel.appendChild(artist);
-
-      // AI-researched blurb: generated once server-side when the painting was first
-      // pulled (see mestermaler-generator/backend/src/enrichment.ts), stored
-      // on the painting row — no network call needed here, and no "loading" state,
-      // unlike the trivia fetch below. Always paired with a disclaimer, since it can
-      // be wrong.
-      if (puzzle.aiSummary) {
-        const aiBlurb = document.createElement('div');
-        aiBlurb.className = 'triviaAiBlurb';
-
-        const aiText = document.createElement('div');
-        aiText.textContent = puzzle.aiSummary;
-        aiBlurb.appendChild(aiText);
-
-        const aiDisclaimer = document.createElement('div');
-        aiDisclaimer.className = 'triviaAiDisclaimer';
-        aiDisclaimer.textContent = t('triviaAiDisclaimer');
-        aiBlurb.appendChild(aiDisclaimer);
-
-        panel.appendChild(aiBlurb);
-      }
-
-      panel.appendChild(loading);
-
-      function renderTriviaDetails(trivia) {
-        loading.remove();
-
-        if (trivia.wikidataUrl && puzzle.artist) {
-          artist.textContent = '';
-          const link = document.createElement('a');
-          link.href = trivia.wikidataUrl;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          link.textContent = puzzle.artist;
-          artist.appendChild(link);
-        }
-
-        const grid = document.createElement('dl');
-        grid.className = 'triviaGrid';
-        const rows = [
-          [t('triviaYear'), trivia.year],
-          [t('triviaPeriod'), trivia.period],
-          [t('triviaStyle'), trivia.style],
-          [t('triviaMedium'), trivia.medium],
-        ];
+    function renderFacts(el, puzzle, facts) {
+      el.textContent = '';
+      const line = (text, className) => {
+        const p = document.createElement('p');
+        p.className = className || '';
+        p.textContent = text;
+        return p;
+      };
+      const rows = facts ? [
+        [t('triviaPeriod'), facts.period],
+        [t('triviaStyle'), facts.style],
+        [t('triviaMedium'), facts.medium],
+      ].filter(([, value]) => value) : [];
+      if (rows.length) {
+        const list = document.createElement('dl');
         for (const [label, value] of rows) {
-          if (!value) continue;
           const dt = document.createElement('dt');
           dt.textContent = label;
           const dd = document.createElement('dd');
           dd.textContent = value;
-          grid.appendChild(dt);
-          grid.appendChild(dd);
+          list.append(dt, dd);
         }
-        panel.appendChild(grid);
-
-        if (trivia.funFact) {
-          const fact = document.createElement('div');
-          fact.className = 'triviaFact';
-          fact.textContent = trivia.funFact;
-          panel.appendChild(fact);
-        }
+        el.appendChild(list);
       }
-
-      svgWrap.appendChild(panel);
-
-      requestAnimationFrame(() => panel.classList.add('show'));
-
-      fetchPaintingTrivia(puzzle.smkObjectNumber, puzzle.title, puzzle.artist).then((trivia) => {
-        renderTriviaDetails(trivia);
-      }).catch((err) => {
-        console.error(err);
-        loading.textContent = t('triviaError');
-      });
+      if (facts && facts.funFact) el.appendChild(line(facts.funFact));
+      // Written once by the generator when the painting was added; can be wrong, so it always carries its note.
+      if (puzzle.aiSummary) {
+        const text = line(puzzle.aiSummary, 'aiText');
+        text.appendChild(line(t('triviaAiDisclaimer'), 'aiNote'));
+        el.appendChild(text);
+      }
+      if (facts && facts.wikidataUrl && puzzle.artist) {
+        const link = document.createElement('a');
+        link.href = facts.wikidataUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = puzzle.artist;
+        const p = line('');
+        p.appendChild(link);
+        el.appendChild(p);
+      }
     }
 
     // .svgWrap.revealed centers the painting + plaque stack, so anything
@@ -3652,101 +1586,216 @@
       window.addEventListener('orientationchange', pin);
     }
 
-    // The finished puzzle moves off the easel and onto the museum wall: the
-    // working canvas (.canvas/.svgWrap) swaps from the easel photo to the
-    // same wallpaper background as the home menu (see .canvas.revealed/
-    // .svgWrap.revealed), with the painting framed and hung above its
-    // plaque instead of still sitting in the pan/zoom canvas.
-    function revealOriginalInWrap(svgWrap, referenceImageUrl, puzzle) {
+    // The unveiling. After painting (paintedSvg given): the numbers fade, the
+    // painted version moves from the easel to the wall and dissolves into the real
+    // painting, the frame settles, the plaque is engraved and the facts appear. A
+    // tap skips to the end. Reopening a finished painting starts at the end.
+    function revealOriginalInWrap(svgWrap, referenceImageUrl, puzzle, paintedSvg) {
       const canvasEl = document.querySelector('.canvas');
-      if (canvasEl) canvasEl.classList.add('revealed');
-      svgWrap.classList.add('revealed');
+      const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const sheet = paintedSvg ? paintedSvg.querySelector('.sheet') : null;
+      const from = sheet ? sheet.getBoundingClientRect() : null;
 
-      const topbarEl = document.querySelector('.topbar');
-      if (topbarEl) topbarEl.style.display = 'none';
-
-      // The frame claims the painting's real footprint immediately, sized off
-      // reference_width/height (see mapPuzzleRow/puzzle_reference_dimensions
-      // migration) — known up front, unlike probing the SVG we were just
-      // painting: that only exists when this session actually loaded/painted
-      // the interactive puzzle first, not when reopening an already-completed
-      // one straight from the menu/archive, which is the more common path
-      // here. Falls back to a generic guess only for puzzles published
-      // before that column existed (referenceAspectRatio null). Set on
-      // svgWrap (shared ancestor) rather than on the frame so the whole
-      // revealed subtree reads one value. --reveal-ar-num is that same ratio
-      // as a plain number, which is what .finalImageFrame's width formula can
-      // actually do arithmetic with ("3780 / 2888" can't be multiplied
-      // inside calc()).
-      const revealAr = puzzle.referenceAspectRatio || '4 / 3';
-      const [arW, arH] = revealAr.split('/').map((n) => parseFloat(n));
-      svgWrap.style.setProperty('--reveal-ar', revealAr);
-      svgWrap.style.setProperty('--reveal-ar-num', String(arW > 0 && arH > 0 ? arW / arH : 4 / 3));
-
-      // One box for both states, rather than a placeholder element in front
-      // of the image: the frame is the loading placeholder (.skeleton
-      // shimmer) AND the loaded painting's container, so nothing ever enters
-      // or leaves this layout — see .finalImageFrame's CSS comment.
-      const frame = document.createElement('div');
-      frame.className = 'finalImageFrame museumFrame museumFrame1 skeleton';
+      // The frame has its final size from the first moment, taken from the
+      // puzzle's stored dimensions, so nothing below it ever moves.
+      const frame = buildFrame(puzzle.puzzleId, ratioOf(puzzle));
+      const pic = frame.querySelector('.pic');
+      const showPainted = (svg, box) => {
+        const layer = svg.cloneNode(true); // without the canvas's own listeners
+        for (const name of ['id', 'style', 'width', 'height']) layer.removeAttribute(name);
+        layer.setAttribute('class', 'paintedLayer');
+        if (box) layer.setAttribute('viewBox', box);
+        layer.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+        pic.prepend(layer);
+        return layer;
+      };
+      let layer = null;
+      if (sheet) layer = showPainted(paintedSvg, ['x', 'y', 'width', 'height'].map((a) => sheet.getAttribute(a)).join(' '));
 
       const img = document.createElement('img');
-      // .exact = "--reveal-ar is this painting's real ratio, not the 4/3
-      // fallback", which is what lets the photo fill the frame rather than
-      // letterbox inside it — see .finalImage's CSS comment.
-      img.className = puzzle.referenceAspectRatio ? 'finalImage exact' : 'finalImage';
+      img.className = 'finalImage';
       img.alt = t('finalImageAlt');
-      frame.appendChild(img);
+      pic.appendChild(img);
+
+      const plaque = document.createElement('div');
+      plaque.className = 'plaque revealPlaque';
+      const factsEl = document.createElement('div');
+      factsEl.className = 'facts';
+      const actions = document.createElement('div');
+      actions.className = 'revealActions';
+      const toArchive = document.createElement('button');
+      toArchive.type = 'button';
+      toArchive.className = 'btn btnGold';
+      toArchive.id = 'toArchiveBtn';
+      toArchive.textContent = t('toArchive');
+      toArchive.addEventListener('click', goToFinished);
+      const alone = document.createElement('button');
+      alone.type = 'button';
+      alone.className = 'btnLink';
+      alone.id = 'viewAloneBtn';
+      alone.textContent = t('viewAlone');
+      alone.hidden = true;
+      alone.addEventListener('click', () => showPaintingAlone(img, alone));
+      actions.append(toArchive, alone);
 
       svgWrap.innerHTML = '';
-      svgWrap.appendChild(frame);
+      svgWrap.append(frame, plaque, factsEl, actions);
+      svgWrap.classList.add('revealed');
+      if (canvasEl) canvasEl.classList.add('revealed');
+      document.getElementById('app').classList.add('isRevealed');
       signalSkeletonReady();
 
-      const show = () => {
-        // Ensure we have at least one frame with opacity:0 before showing
-        requestAnimationFrame(() => {
-          img.classList.add('show');
-          // The shimmer stops only once the photo has finished fading in over
-          // it (dropping it up front would leave an empty white frame for the
-          // whole 2.25s fade); the timeout is a fallback for a transition
-          // that never fires, so the animation can't be left running.
-          const stopShimmer = () => frame.classList.remove('skeleton');
-          img.addEventListener('transitionend', stopShimmer, { once: true });
-          setTimeout(stopShimmer, 4000);
-        });
-      };
-      // Plain URL, not fetched+blob-cached for offline use — see
-      // setMenuThumb's comment for the full story (reference images are
-      // ~19MB full-resolution photos; this is where the memory spike from
-      // blob-decoding them was actually discovered, on a real device). If
-      // the network request itself fails (offline), fall back to a cached
-      // copy if the Cache Storage API happens to already have one (nothing
-      // currently populates this cache key — the explicit per-puzzle
-      // download feature that used to is on hold, see TODO.md).
-      img.addEventListener('error', async () => {
-        try {
-          const cache = await openAssetCache();
-          const cached = cache ? await cache.match(referenceImageUrl) : null;
-          if (cached) {
-            const blob = await cached.blob();
-            img.src = URL.createObjectURL(blob);
-          }
-        } catch (err) {
-          console.error(err);
-        }
-      }, { once: true });
-      img.src = referenceImageUrl;
-      if (img.complete) show();
-      else img.addEventListener('load', show, { once: true });
+      let engraved = false;
+      engravePlaque(plaque, puzzle, readJsonCache(factsCacheKey(puzzle)));
+      renderFacts(factsEl, puzzle, null);
+      const facts = loadPaintingFacts(puzzle).then((found) => {
+        // Never change a title the user is already reading; the year may still be added.
+        engravePlaque(plaque, puzzle, engraved ? { year: found.year, title: plaque.querySelector('b').textContent } : found);
+        renderFacts(factsEl, puzzle, found);
+      }).catch(() => { /* offline or unknown to SMK: the plaque and page simply say less */ });
 
-      // Hide the palette and zoom controls when complete.
-      const paletteEl = document.querySelector('.palette');
-      if (paletteEl) paletteEl.style.display = 'none';
-      const zoomControlsEl = document.getElementById('zoomControls');
-      if (zoomControlsEl) zoomControlsEl.style.display = 'none';
-
-      renderTriviaPanel(svgWrap, puzzle);
       pinRevealedStack(svgWrap);
+
+      // Start where the painting stood on the easel, at the zoom it had.
+      if (from && from.width && !calm) {
+        const to = pic.getBoundingClientRect(), box = frame.getBoundingClientRect();
+        frame.style.transition = 'none';
+        frame.style.transformOrigin = `${to.left - box.left}px ${to.top - box.top}px`;
+        frame.style.transform = `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})`;
+        void frame.offsetWidth;
+        requestAnimationFrame(() => { frame.style.transition = ''; frame.style.transform = ''; });
+      }
+
+      // A plain image URL, not fetched as a blob: the photos are up to 19 MB, and
+      // holding one in memory has broken rendering on a real iPad.
+      const photo = new Promise((resolve) => {
+        img.addEventListener('load', () => resolve(true), { once: true });
+        img.addEventListener('error', () => resolve(false), { once: true });
+        img.src = referenceImageUrl;
+      });
+      photo.then(async (ok) => {
+        if (ok) { alone.hidden = false; return; }
+        img.remove();
+        if (layer) return;
+        // Reopened without the photo: hang the painted version instead, if this device has it.
+        try {
+          showPainted(await loadSvg(puzzle.svgUrl)).classList.add('fade');
+        } catch (_e) {
+          pic.appendChild(quietMessage('asleep', t('imageFailed')));
+        }
+      });
+
+      const stages = ['sFrame', 'sPlaque', 'sFacts', 'sActions'];
+      let skipped = !from;
+      let wake = () => {};
+      let skipNow = () => {};
+      const whenSkipped = new Promise((resolve) => { skipNow = resolve; });
+      const wait = (ms) => (skipped ? Promise.resolve() : new Promise((resolve) => { wake = resolve; setTimeout(resolve, ms); }));
+      const skip = () => {
+        if (skipped) return;
+        skipped = true;
+        svgWrap.classList.add('sSkip');
+        skipNow();
+        wake();
+      };
+
+      if (skipped) {
+        svgWrap.classList.add('sSkip', ...stages.filter((name) => name !== 'sPlaque'));
+        // The plaque waits a moment for SMK's title, so it isn't swapped while being read.
+        Promise.race([facts, sleep(1500)]).then(() => { engraved = true; svgWrap.classList.add('sPlaque'); });
+        photo.then((ok) => { if (ok) img.classList.add('show'); });
+        return;
+      }
+
+      canvasEl.addEventListener('click', skip);
+      (async () => {
+        requestAnimationFrame(() => layer.classList.add('fade'));
+        await wait(calm ? 300 : 950);
+        const inTime = await Promise.race([photo, whenSkipped, sleep(8000)]);
+        photo.then((ok) => { if (ok) img.classList.add('show'); });
+        if (inTime === true) await wait(2250);
+        svgWrap.classList.add('sFrame');
+        await wait(900);
+        await Promise.race([facts, whenSkipped, sleep(1500)]);
+        engraved = true;
+        svgWrap.classList.add('sPlaque');
+        await wait(1350);
+        svgWrap.classList.add('sFacts');
+        await wait(500);
+        svgWrap.classList.add('sActions');
+        canvasEl.removeEventListener('click', skip);
+      })();
+    }
+
+    // Only the painting, on a dark wall. A tap anywhere, or Escape, goes back.
+    function showPaintingAlone(img, opener) {
+      const view = document.createElement('button');
+      view.type = 'button';
+      view.className = 'alone';
+      view.id = 'aloneView';
+      view.setAttribute('aria-label', t('closeLabel'));
+      const big = document.createElement('img');
+      big.src = img.src;
+      big.alt = img.alt;
+      view.appendChild(big);
+      const close = () => { view.remove(); opener.focus({ preventScroll: true }); };
+      view.addEventListener('click', close);
+      view.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+      document.getElementById('app').appendChild(view);
+      view.focus({ preventScroll: true });
+    }
+
+    async function goToFinished() {
+      await showSplashForNavigation();
+      location.hash = 'archive';
+      location.reload();
+    }
+
+    // The painting's place on the easel: its size on screen at default zoom, and
+    // the drawn easel behind it. The SVG has a 2 % margin all round (fitSvgToWrap).
+    function layoutStage(ratio) {
+      const canvasEl = document.querySelector('.canvas');
+      const wrap = document.getElementById('svgWrap');
+      if (wrap.classList.contains('revealed')) return;
+      const style = getComputedStyle(wrap), box = wrap.getBoundingClientRect();
+      const px = (name) => parseFloat(style[name]) || 0;
+      const roomW = box.width - px('paddingLeft') - px('paddingRight'), roomH = box.height - px('paddingTop') - px('paddingBottom');
+      const margin = 0.04 * Math.max(ratio, 1);
+      const h = Math.min(roomW / (ratio + margin), roomH / (1 + margin)), w = h * ratio;
+      const mid = box.left + px('paddingLeft') + roomW / 2, bottom = box.top + px('paddingTop') + (roomH + h) / 2;
+      canvasEl.style.setProperty('--sheet-w', `${w}px`);
+      canvasEl.style.setProperty('--sheet-h', `${h}px`);
+      const H = window.innerHeight, r = (n) => Math.round(n);
+      const leg = (top, foot, width) => `<path class="legEdge" d="M${r(top)} 0L${r(foot)} ${H}" stroke-width="${width + 5}"/><path class="leg" d="M${r(top)} 0L${r(foot)} ${H}" stroke-width="${width}"/>`;
+      const reach = Math.min(w * 0.42, roomW * 0.36);
+      document.getElementById('easel').innerHTML = leg(mid - reach, mid - reach * 1.45, 20) + leg(mid + reach, mid + reach * 1.45, 20) + leg(mid, mid, 26)
+        + `<rect class="ledge" x="${r(mid - w / 2 - 14)}" y="${r(bottom)}" width="${r(w + 28)}" height="15" rx="3"/><rect class="ledgeTop" x="${r(mid - w / 2 - 12)}" y="${r(bottom + 1)}" width="${r(w + 24)}" height="3"/>`;
+    }
+
+    // White canvas and a soft shadow behind the regions. Rects, so the painting
+    // engine, which only looks at <path>, never sees them.
+    function addSheet(svg) {
+      const box = svg.getBBox();
+      const rect = (className, dx, dy) => {
+        const el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        const attrs = { class: className, x: box.x + dx, y: box.y + dy, width: box.width, height: box.height };
+        for (const k of Object.keys(attrs)) el.setAttribute(k, attrs[k]);
+        return el;
+      };
+      const u = box.width / 100;
+      svg.prepend(rect('sheetShade', u * 1.1, u * 1.3), rect('sheetShade', u * 0.6, u * 0.7), rect('sheet', 0, 0));
+    }
+
+    function quietMessage(owl, text) {
+      const el = document.createElement('div');
+      el.className = 'quiet';
+      const img = document.createElement('img');
+      img.src = `assets/owl/${owl}.svg`;
+      img.alt = '';
+      const p = document.createElement('p');
+      p.textContent = text;
+      el.append(img, p);
+      return el;
     }
 
     // `puzzle` is resolved by boot() before calling in — either today's active
@@ -3773,11 +1822,6 @@
           if (typeof cheatFn === 'function') cheatFn();
         };
         cheatBtn.addEventListener('click', run);
-        cheatBtn.addEventListener('keydown', (e) => {
-          if (e.key !== 'Enter' && e.key !== ' ') return;
-          e.preventDefault();
-          run();
-        });
       }
       wireCheat();
 
@@ -3789,13 +1833,7 @@
         const outBtn = document.getElementById('zoomOutBtn');
         const resetBtn = document.getElementById('zoomResetBtn');
         const bind = (el, fn) => {
-          if (!el) return;
-          el.addEventListener('click', fn);
-          el.addEventListener('keydown', (e) => {
-            if (e.key !== 'Enter' && e.key !== ' ') return;
-            e.preventDefault();
-            fn();
-          });
+          if (el) el.addEventListener('click', fn);
         };
         bind(inBtn, () => panzoomCtl && panzoomCtl.stepScale(1.6));
         bind(outBtn, () => panzoomCtl && panzoomCtl.stepScale(1 / 1.6));
@@ -3827,6 +1865,7 @@
       // the same still-unpainted region (e.g. tapping the button repeatedly before
       // actually painting it) re-shows it for free instead of burning another hint.
       let lastHintedRegion = null;
+      let hintOwlTimer = null;
       const hintBtn = document.getElementById('hintBtn');
 
       function updateHintBtnLabel() {
@@ -3834,15 +1873,13 @@
         hintBtn.removeAttribute('disabled');
         const badgeEl = document.getElementById('hintBtnBadge');
         const labelEl = document.getElementById('hintBtnLabel');
-        if (hintsRemaining > 0) {
-          labelEl.textContent = t('hintButtonStatic');
-          badgeEl.textContent = String(hintsRemaining);
-          hintBtn.classList.remove('hintBtnWatchAd');
-        } else {
-          // Instead of just disabling, offer a rewarded ad for more hints (see useHint).
-          labelEl.textContent = t('hintButtonWatchAd');
-          hintBtn.classList.add('hintBtnWatchAd');
-        }
+        const free = hintsRemaining > 0;
+        // None left: offer a rewarded ad for more hints instead of just disabling (see useHint).
+        labelEl.textContent = t(free ? 'hintButtonStatic' : 'hintButtonWatchAd');
+        badgeEl.textContent = String(hintsRemaining);
+        document.getElementById('hintBtnIcon').setAttribute('href', free ? '#i-hint' : '#i-play');
+        hintBtn.classList.toggle('hintBtnWatchAd', !free);
+        hintBtn.setAttribute('aria-label', free ? `${t('hintButtonLabel')} (${hintsRemaining})` : t('hintButtonWatchAd'));
       }
 
       function pathLocalCenter(svg, path) {
@@ -3898,17 +1935,13 @@
         candidate.classList.remove('pnb-hint');
         void candidate.offsetWidth;
         candidate.classList.add('pnb-hint');
+        document.getElementById('hintOwl').classList.add('show');
         setTimeout(() => candidate.classList.remove('pnb-hint'), 2200);
+        clearTimeout(hintOwlTimer);
+        hintOwlTimer = setTimeout(() => document.getElementById('hintOwl').classList.remove('show'), 3200);
       }
 
-      if (hintBtn) {
-        hintBtn.addEventListener('click', useHint);
-        hintBtn.addEventListener('keydown', (e) => {
-          if (e.key !== 'Enter' && e.key !== ' ') return;
-          e.preventDefault();
-          useHint();
-        });
-      }
+      if (hintBtn) hintBtn.addEventListener('click', useHint);
 
       async function loadAndShow(svgUrl, referenceImageUrl) {
         // Reopening an already-finished puzzle: skip loading/painting the
@@ -3924,13 +1957,14 @@
         svgWrap.innerHTML = '';
         const fitWarningEl = document.getElementById('fitWarning');
         if (fitWarningEl) fitWarningEl.classList.remove('show');
-        // A same-shaped white canvas placeholder (see .paintingLoader) instead
-        // of a small text message — so the canvas reads as already being
-        // there from the first frame, with a faint sketching animation
-        // standing in for the drawing rather than a blank wait, instead of
-        // that whole box popping in abruptly once the real SVG is ready.
+        // A blank canvas of the right shape stands on the easel until the drawing
+        // is ready, then the two cross-fade.
+        const ratio = ratioOf(puzzle);
+        layoutStage(ratio);
+        window.addEventListener('resize', () => layoutStage(ratio));
         const loader = document.createElement('div');
         loader.className = 'paintingLoader';
+        loader.appendChild(quietMessage('neutral', t('loadingPuzzle')));
         svgWrap.appendChild(loader);
         signalSkeletonReady();
 
@@ -3962,10 +1996,12 @@
         let paintedCount = 0;
 
         const progressFillEl = document.getElementById('topbarProgressFill');
+        const progressTextEl = document.getElementById('topbarPercent');
         function updateProgressBar() {
           if (!progressFillEl) return;
           const pct = totalToPaint > 0 ? (paintedCount / totalToPaint) * 100 : 0;
           progressFillEl.style.width = `${pct}%`;
+          progressTextEl.textContent = `${paintedPercent(paintedCount, totalToPaint)}${LANG === 'da' ? ' ' : ''}%`;
         }
         updateProgressBar();
 
@@ -4006,7 +2042,7 @@
             // plain-browser dev or if no ad is available.
             setTimeout(() => {
               PnbAdMob.showInterstitial(() => {
-                revealOriginalInWrap(svgWrap, referenceImageUrl, puzzle);
+                revealOriginalInWrap(svgWrap, referenceImageUrl, puzzle, annotated);
               });
             }, 900);
           }
@@ -4045,6 +2081,7 @@
           // Some browsers need a second frame if fonts/paths settle late.
           requestAnimationFrame(() => {
             fitSvgToWrap(annotated);
+            addSheet(annotated);
             // Now wire pan/zoom + tap-to-paint on the fitted SVG
             panzoomCtl = wireCanvasInteractions(annotated, svgWrap, paletteSelection, onCorrectPaint);
             checkFitsWithinWrap(annotated, svgWrap);
@@ -4104,176 +2141,179 @@
       location.reload();
     }
 
-    function menuStatusLabel(progress) {
+    // "Ikke startet", "42 % malet" or, until the number of regions is known, "I gang".
+    function menuStatusLabel(progress, total) {
       if (progress.completed) return t('menuStatusCompleted');
-      if (progress.painted.length > 0) return t('menuStatusInProgress');
-      return t('menuStatusNotStarted');
+      if (!progress.painted.length) return t('menuStatusNotStarted');
+      if (!total) return t('menuStatusInProgress');
+      return t('statusPercent', { percent: paintedPercent(progress.painted.length, total) });
     }
 
-    // Unpainted puzzles show a plain primed-canvas placeholder rather than a
-    // rendered preview of the actual SVG artwork — fetching/rasterizing
-    // every history item's puzzle SVG just for a home-screen thumbnail
-    // isn't worth the extra load work, and it keeps the reveal a surprise.
-    // Every history/archive frame is a fixed square (see .menuHistoryItem
-    // .menuThumb) — background-size:contain plus the plate's own cream
-    // background is what letterboxes each painting's own aspect ratio into
-    // that square (the "passepartout"), so unlike the old per-item probe
-    // that resized the frame itself, this never needs to know the image's
-    // real dimensions at all.
-    //
-    // Deliberately a plain background-image URL, not fetched+blob-cached for
-    // offline use the way loadSvg's SVG text is — reference images turned
-    // out to be ~19MB each (full-resolution photos), and an earlier version
-    // of this function fetched+blob-decoded one per completed history/
-    // archive item, up to 20 of them concurrently on every menu render,
-    // which was a serious memory spike that broke rendering on a real
-    // device (confirmed: reverting this fixed it). The hero thumb and the
-    // completion reveal image went through the same revert, for the same
-    // reason, even though each is only a single image — not worth the risk
-    // for an offline nice-to-have. A plain URL lets the browser's own image
-    // pipeline handle it — lazily, progressively,
-    // without holding the full decoded bytes as a JS-visible Blob — at the
-    // cost of these specific thumbnails not surviving a fully offline
-    // reload (only today's active puzzle and an in-progress reveal do).
-    function setMenuThumb(thumbEl, referenceImageUrl, completed) {
-      thumbEl.classList.add('museumFrame');
-      thumbEl.classList.remove('skeleton');
-      // completed && no thumbnail yet (reference_thumbnail_storage_path not
-      // generated for this puzzle — see fetchNumberedPuzzleHistory): a blank
-      // cream mat rather than fetching the ~19MB original, which is the
-      // real-device crash this whole thumbnail column exists to avoid.
-      if (completed && referenceImageUrl) {
-        thumbEl.textContent = '';
-        thumbEl.classList.remove('menuThumbBlank', 'menuThumbUnpainted');
-        thumbEl.style.backgroundImage = `url("${referenceImageUrl}")`;
-        thumbEl.style.backgroundSize = 'contain';
-        thumbEl.style.backgroundRepeat = 'no-repeat';
-        thumbEl.style.backgroundPosition = 'center';
-      } else if (completed) {
-        thumbEl.textContent = '';
-        thumbEl.classList.add('menuThumbBlank');
-        thumbEl.classList.remove('menuThumbUnpainted');
-        thumbEl.style.backgroundImage = 'none';
-      } else {
-        thumbEl.textContent = '';
-        thumbEl.classList.add('menuThumbBlank', 'menuThumbUnpainted');
-        thumbEl.style.backgroundImage = 'none';
+    // Never 0 once something is painted, never 100 before everything is.
+    function paintedPercent(painted, total) {
+      if (!painted || !total) return 0;
+      if (painted >= total) return 100;
+      return Math.min(99, Math.max(1, Math.floor((painted / total) * 100)));
+    }
+
+    // --- Frames, pictures and plaques ---
+    // Four designs. Chosen from the puzzle's id, so a painting always keeps its frame.
+    const FRAME_DESIGNS = ['frameThin', 'frameBroad', 'frameDark', 'frameOak'];
+    function frameDesignFor(puzzleId) {
+      let sum = 0;
+      for (const ch of String(puzzleId)) sum = (sum * 31 + ch.charCodeAt(0)) >>> 0;
+      return FRAME_DESIGNS[sum % FRAME_DESIGNS.length];
+    }
+
+    function ratioOf(puzzle) {
+      const [w, h] = String(puzzle.referenceAspectRatio || '').split('/').map(parseFloat);
+      return w > 0 && h > 0 ? w / h : 4 / 3;
+    }
+
+    function buildFrame(puzzleId, ratio) {
+      const frame = document.createElement('span');
+      frame.className = `frame ${frameDesignFor(puzzleId)}`;
+      frame.style.setProperty('--ar', String(ratio));
+      frame.innerHTML = '<span class="pic"></span><i class="m m1"></i><i class="m m2"></i><i class="m m3"></i>';
+      return frame;
+    }
+
+    function showPlaceholder(pic, waiting) {
+      pic.innerHTML = '<svg class="ph" aria-hidden="true"><use href="#art-placeholder"/></svg>';
+      pic.classList.toggle('waiting', !!waiting);
+    }
+
+    function showPicture(pic, url) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.onload = () => {
+        pic.classList.remove('waiting');
+        requestAnimationFrame(() => img.classList.add('show'));
+        setTimeout(() => { const ph = pic.querySelector('.ph'); if (ph) ph.remove(); }, 400);
+      };
+      img.onerror = () => { img.remove(); pic.classList.remove('waiting'); };
+      img.src = url;
+      pic.appendChild(img);
+    }
+
+    // A puzzle's regions for PnbThumbs, read the same way as on the canvas
+    // (annotateSvg), so saved progress points at the same regions.
+    async function loadRegions(puzzle) {
+      const cache = await openAssetCache();
+      const res = (cache && await cache.match(puzzle.svgUrl).catch(() => null)) || await fetchWithAssetCache(puzzle.svgUrl, 20000, puzzle.svgUrl);
+      const svg = new DOMParser().parseFromString(await res.text(), 'image/svg+xml').documentElement;
+      const regions = Array.from(annotateSvg(svg, puzzle.palette).querySelectorAll('path'))
+        .filter((p) => p.dataset.colorNum && p.dataset.colorNum !== '-1')
+        .map((p) => ({ d: p.getAttribute('d'), rgb: p.dataset.correctFill.match(/\d+/g).map(Number) }));
+      const box = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+      const width = parseFloat(svg.getAttribute('width')) || box[2], height = parseFloat(svg.getAttribute('height')) || box[3];
+      if (!regions.length || !width || !height) throw new Error('No regions to draw');
+      return { regions, palette: puzzle.palette, width, height };
+    }
+
+    // Finished: the real painting. Otherwise its own number outline with the progress so far.
+    function fillPicture(frame, puzzle, progress, { longSide, finishedUrl, onTotal }) {
+      const pic = frame.querySelector('.pic');
+      if (progress.completed) {
+        showPlaceholder(pic, !!finishedUrl);
+        if (finishedUrl) showPicture(pic, finishedUrl);
+        return;
       }
+      showPlaceholder(pic, !!puzzle.svgUrl);
+      if (!puzzle.svgUrl || !puzzle.palette) return;
+      const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      PnbThumbs.get({ id: puzzle.puzzleId, painted: progress.painted, longSide, paper: token('--paper-light'), line: token('--line') }, () => {
+        if (!frame.isConnected) throw new Error('No longer on screen');
+        return loadRegions(puzzle);
+      }).then((made) => {
+        if (!puzzle.referenceAspectRatio) frame.style.setProperty('--ar', String(made.ratio));
+        showPicture(pic, made.url);
+        if (onTotal) onTotal(made.total);
+      }).catch(() => pic.classList.remove('waiting'));
     }
 
-    // Today's active puzzle is the one thumbnail shown at its own real
-    // aspect ratio instead of squared off (see #menuTodayThumb) — a
-    // landscape painting should read as nearly full-width, a portrait one
-    // capped at 50dvh tall. No passepartout mat here (unlike setMenuThumb's
-    // grid tiles) — the whole point of the hero is to show the painting's
-    // own shape at size, not inset it further. Needs the probe purely to
-    // feed that ratio into --hero-ar; the CSS does the actual
-    // width-vs-height decision.
-    function setHeroThumb(thumbEl, referenceImageUrl, completed, aspectRatio) {
-      thumbEl.classList.add('museumFrame');
-      thumbEl.classList.remove('skeleton');
-      if (completed) {
-        thumbEl.textContent = '';
-        thumbEl.classList.remove('menuThumbBlank', 'menuThumbUnpainted');
-        thumbEl.style.backgroundSize = 'contain';
-        thumbEl.style.backgroundRepeat = 'no-repeat';
-        thumbEl.style.backgroundPosition = 'center';
-        // Plain URL, not fetched+blob-cached for offline use — see
-        // setMenuThumb's comment for why (~19MB full-resolution reference
-        // images; fetching+blob-decoding one held enough memory to break
-        // rendering on a real device).
-        thumbEl.style.backgroundImage = `url("${referenceImageUrl}")`;
-        if (aspectRatio) {
-          // Known up front (see mapPuzzleRow/reference_width/height) — no
-          // need to fetch+decode the image just to learn its shape.
-          thumbEl.style.setProperty('--hero-ar', aspectRatio);
-        } else {
-          // Puzzle published before reference_width/height existed: fall
-          // back to probing the image itself, same as before.
-          const probe = new Image();
-          probe.onload = () => {
-            if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
-              thumbEl.style.setProperty('--hero-ar', `${probe.naturalWidth} / ${probe.naturalHeight}`);
-            }
-          };
-          probe.src = referenceImageUrl;
-        }
-      } else {
-        thumbEl.textContent = '';
-        thumbEl.classList.add('menuThumbBlank', 'menuThumbUnpainted');
-        thumbEl.style.backgroundImage = 'none';
-        thumbEl.style.removeProperty('--hero-ar');
+    // Unfinished: number and status only. Finished: title, artist and year.
+    function fillPlaque(el, puzzle, number, progress, total) {
+      if (progress.completed) {
+        engravePlaque(el, puzzle, readJsonCache(factsCacheKey(puzzle)));
+        return;
       }
+      el.textContent = '';
+      if (number) {
+        const no = document.createElement('span');
+        no.className = 'menuHistoryNumber';
+        no.textContent = t('menuPuzzleNumber', { num: number });
+        el.append(no, ' · ');
+      }
+      const status = document.createElement('span');
+      status.className = 'menuStatus';
+      status.textContent = menuStatusLabel(progress, total);
+      el.appendChild(status);
     }
 
-    // A ghost stand-in for buildHistoryCard's output — same classes/
-    // structure (so it's sized and framed identically to the real card,
-    // museumFrame border included) with shimmering placeholders instead of
-    // real content. Shown immediately, before the network round trip that
-    // buildHistoryCard's data depends on even starts, so the strip/grid
-    // never collapses to empty and then jumps open once data arrives.
-    function buildSkeletonHistoryCard() {
+    function engraveFromSmk(el, puzzle) {
+      if (!puzzle.smkObjectNumber || readJsonCache(factsCacheKey(puzzle))) return;
+      loadPaintingFacts(puzzle).then((facts) => engravePlaque(el, puzzle, facts)).catch(() => { /* our own title stays */ });
+    }
+
+    function whenVisible(el, run) {
+      if (!('IntersectionObserver' in window)) { run(); return; }
+      const seen = new IntersectionObserver((entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        seen.disconnect();
+        run();
+      }, { rootMargin: '300px' });
+      seen.observe(el);
+    }
+
+
+
+    // Same size and frame as a real card, so nothing jumps when the data arrives.
+    function buildSkeletonHistoryCard(i) {
       const item = document.createElement('div');
-      item.className = 'menuHistoryItem';
-
-      const thumb = document.createElement('div');
-      thumb.className = 'menuThumb museumFrame skeleton';
-      item.appendChild(thumb);
-
-      const plaque = document.createElement('div');
-      plaque.className = 'menuPlaque';
-      const number = document.createElement('div');
-      number.className = 'menuHistoryNumber skeletonText skeleton';
-      number.style.width = '2.4em';
-      const status = document.createElement('div');
-      status.className = 'menuStatus skeletonText skeleton';
-      status.style.width = '4.2em';
-      plaque.appendChild(number);
-      plaque.appendChild(status);
-      item.appendChild(plaque);
-
+      item.className = 'card';
+      const hang = document.createElement('span');
+      hang.className = 'hang';
+      const frame = buildFrame(`ghost${i}`, 0.85);
+      showPlaceholder(frame.querySelector('.pic'), true);
+      hang.appendChild(frame);
+      const plaque = document.createElement('span');
+      plaque.className = 'plaque';
+      plaque.textContent = '\u2003\u2003\u2003\u2003\u2003';
+      item.append(hang, plaque);
       return item;
     }
 
     function renderSkeletonHistoryCards(container, count) {
       container.innerHTML = '';
-      for (let i = 0; i < count; i++) {
-        container.appendChild(buildSkeletonHistoryCard());
-      }
+      for (let i = 0; i < count; i++) container.appendChild(buildSkeletonHistoryCard(i));
     }
 
-    // Shared by the menu's horizontal strip and the archive grid — a button
-    // card for one past puzzle. Labeled by its release order ("#N"), not its
-    // date — see fetchNumberedPuzzleHistory.
+    // One framed painting with its plaque, for the menu and the archive.
     function buildHistoryCard(row) {
       const progress = getPuzzleProgress(row.puzzleId);
       const item = document.createElement('button');
       item.type = 'button';
-      item.className = 'menuHistoryItem';
-
-      const thumb = document.createElement('div');
-      // museumFrame (not just menuThumb) is required here — it's what
-      // carries transform: translateZ(0), the workaround for the WKWebView
-      // compositing bug described at .menuTitle's comment above. Without it
-      // these real thumbnails (unlike the museumFrame-bearing skeleton they
-      // replace) can silently never paint on-device.
-      thumb.className = 'menuThumb museumFrame';
-      setMenuThumb(thumb, row.referenceImageUrl, progress.completed);
-
-      const plaque = document.createElement('div');
-      plaque.className = 'menuPlaque';
-      const number = document.createElement('div');
-      number.className = 'menuHistoryNumber';
-      number.textContent = t('menuPuzzleNumber', { num: row.number });
-      const status = document.createElement('div');
-      status.className = 'menuStatus';
-      status.textContent = menuStatusLabel(progress);
-      plaque.appendChild(number);
-      plaque.appendChild(status);
-
-      item.appendChild(thumb);
-      item.appendChild(plaque);
+      item.className = 'card menuHistoryItem';
+      const hang = document.createElement('span');
+      hang.className = 'hang';
+      const frame = buildFrame(row.puzzleId, ratioOf(row));
+      showPlaceholder(frame.querySelector('.pic'), true);
+      hang.appendChild(frame);
+      const plaque = document.createElement('span');
+      plaque.className = 'plaque';
+      fillPlaque(plaque, row, row.number, progress);
+      item.append(hang, plaque);
       item.addEventListener('click', () => goToPuzzle(row.puzzleId));
+      whenVisible(item, () => {
+        fillPicture(frame, row, progress, {
+          longSide: 420,
+          finishedUrl: row.thumbnailUrl,
+          onTotal: (total) => fillPlaque(plaque, row, row.number, progress, total),
+        });
+        if (progress.completed) engraveFromSmk(plaque, row);
+      });
       return item;
     }
 
@@ -4306,68 +2346,78 @@
       btn.onclick = () => { if (url) window.open(url, '_blank'); };
     }
 
+    function setOverlay(id, open) {
+      const el = document.getElementById(id);
+      el.classList.toggle('show', open);
+      el.toggleAttribute('inert', !open);
+    }
+
     async function renderMenu() {
       wirePrivacyPolicyLink();
-      document.getElementById('menuOverlay').classList.add('show');
+      wireArchive();
+      wireAbout();
+      setOverlay('menuOverlay', true);
       showBannerIfReady();
 
-      const todayThumbEl0 = document.getElementById('menuTodayThumb');
-      const todayStatusEl = document.getElementById('menuTodayStatus');
-      const historyStripEl0 = document.getElementById('menuHistoryStrip');
-      // Ghost state while both fetches are in flight — see
-      // buildSkeletonHistoryCard's comment for why this (not the shimmer
-      // itself) is what actually stops the menu from jumping open.
-      todayThumbEl0.textContent = '';
-      todayThumbEl0.classList.add('skeleton');
-      todayStatusEl.textContent = '';
-      todayStatusEl.classList.add('skeletonText', 'skeleton');
-      todayStatusEl.style.width = '5em';
-      renderSkeletonHistoryCards(historyStripEl0, 6);
+      const card = document.getElementById('menuTodayCard');
+      const thumb = document.getElementById('menuTodayThumb');
+      const plaque = document.getElementById('menuTodayPlaque');
+      const action = document.getElementById('menuTodayAction');
+      const strip = document.getElementById('menuHistoryStrip');
+      const hangHero = (frame) => { thumb.innerHTML = ''; thumb.appendChild(frame); };
+      const ghost = buildFrame('hero', 0.8);
+      showPlaceholder(ghost.querySelector('.pic'), true);
+      hangHero(ghost);
+      renderSkeletonHistoryCards(strip, 6);
+      if (location.hash === '#archive') {
+        history.replaceState(null, '', location.pathname + location.search);
+        openArchive('finished');
+      }
       signalSkeletonReady();
 
-      const [todayResult, historyResult] = await Promise.allSettled([fetchActivePuzzle(), fetchRecentPuzzleHistory()]);
+      const [todayResult, releasedResult] = await Promise.allSettled([fetchActivePuzzle(), releasedPuzzles()]);
+      const released = releasedResult.status === 'fulfilled' ? releasedResult.value : [];
+      if (releasedResult.status === 'rejected') console.error(releasedResult.reason);
 
-      const todayCard = document.getElementById('menuTodayCard');
-      const todayThumb = document.getElementById('menuTodayThumb');
-      const todayStatus = document.getElementById('menuTodayStatus');
-      todayStatus.classList.remove('skeletonText', 'skeleton');
-      todayStatus.style.width = '';
       if (todayResult.status === 'fulfilled') {
-        const progress = getPuzzleProgress(todayResult.value.puzzleId);
-        todayStatus.textContent = menuStatusLabel(progress);
-        setHeroThumb(todayThumb, todayResult.value.referenceImageUrl, progress.completed, todayResult.value.referenceAspectRatio);
-        todayCard.addEventListener('click', () => goToPuzzle('today'));
+        const today = todayResult.value;
+        const progress = getPuzzleProgress(today.puzzleId);
+        const listed = released.find((row) => row.puzzleId === today.puzzleId);
+        const number = listed && listed.number;
+        const frame = buildFrame(today.puzzleId, ratioOf(today));
+        hangHero(frame);
+        const label = (total) => {
+          fillPlaque(plaque, today, number, progress, total);
+          const status = plaque.querySelector('.menuStatus');
+          if (status) status.id = 'menuTodayStatus';
+        };
+        label();
+        fillPicture(frame, today, progress, { longSide: 800, finishedUrl: today.referenceImageUrl, onTotal: label });
+        if (progress.completed) engraveFromSmk(plaque, today);
+        action.textContent = t(progress.completed ? 'actionView' : progress.painted.length ? 'actionContinue' : 'actionStart');
+        plaque.hidden = action.hidden = false;
+        card.addEventListener('click', () => goToPuzzle('today'));
       } else {
         console.error(todayResult.reason);
-        todayThumb.classList.remove('skeleton');
-        todayThumb.textContent = '⚠️';
-        todayStatus.textContent = t('errorNoActivePuzzle');
-        todayCard.disabled = true;
+        const message = document.getElementById('menuTodayMessage');
+        showPlaceholder(ghost.querySelector('.pic'), false);
+        message.textContent = t('errorNoActivePuzzle');
+        message.hidden = false;
+        card.disabled = true;
       }
 
-      const historyStripEl = document.getElementById('menuHistoryStrip');
-      historyStripEl.innerHTML = '';
-      const historyRows = historyResult.status === 'fulfilled' ? historyResult.value : [];
-      if (historyResult.status === 'rejected') console.error(historyResult.reason);
-      // Nothing at all to show (no cached today, no cached history) and it
-      // looks like a connectivity problem — the disabled today-card message
-      // below is easy to miss, so escalate to the blocking offline screen
-      // instead of leaving the user staring at an otherwise-empty menu.
-      if (todayResult.status === 'rejected' && !historyRows.length && isNetworkFailure(todayResult.reason)) {
-        showOfflineOverlay();
-      }
-      if (!historyRows.length) {
-        const empty = document.createElement('div');
+      const rows = released.filter(isPast).slice(0, 6);
+      strip.innerHTML = '';
+      // Nothing at all to show, and it looks like the connection: use the full offline screen.
+      if (todayResult.status === 'rejected' && !rows.length && isNetworkFailure(todayResult.reason)) showOfflineOverlay();
+      if (!rows.length) {
+        const empty = document.createElement('p');
         empty.className = 'menuHistoryEmpty';
         empty.textContent = t('menuHistoryEmpty');
-        historyStripEl.appendChild(empty);
+        strip.appendChild(empty);
       } else {
-        for (const row of historyRows) {
-          historyStripEl.appendChild(buildHistoryCard(row));
-        }
+        for (const row of rows) strip.appendChild(buildHistoryCard(row));
       }
-
-      wireArchive();
     }
 
     // Gate on the animated first-boot splash (see boot()): a native banner ad
@@ -4386,37 +2436,78 @@
     // list (no date-based grouping), so opening it again just re-renders the
     // already-fetched array with no repeat network round trip.
     let archiveRows = null;
+    let archiveFilter = 'all';
+
+    function archiveMatches(row, filter) {
+      const progress = getPuzzleProgress(row.puzzleId);
+      if (filter === 'finished') return progress.completed;
+      if (filter === 'started') return !progress.completed && progress.painted.length > 0;
+      return true;
+    }
 
     function renderArchiveGrid() {
       const grid = document.getElementById('archiveGrid');
+      const subtitle = document.getElementById('archiveSubtitle');
+      const rows = archiveRows.filter((row) => archiveMatches(row, archiveFilter));
       grid.innerHTML = '';
-
-      if (!archiveRows.length) {
-        const empty = document.createElement('div');
-        empty.className = 'archiveEmpty';
-        empty.textContent = t('archiveEmpty');
-        grid.appendChild(empty);
+      subtitle.textContent = archiveFilter === 'finished' && rows.length
+        ? t(rows.length === 1 ? 'finishedCountOne' : 'finishedCount', { count: rows.length })
+        : t('archiveSubtitle');
+      if (!rows.length) {
+        const text = { all: 'archiveEmpty', started: 'emptyStarted', finished: 'emptyFinished' }[archiveFilter];
+        grid.appendChild(quietMessage('asleep', t(text)));
         return;
       }
-
-      for (const row of archiveRows) {
-        grid.appendChild(buildHistoryCard(row));
-      }
+      for (const row of rows) grid.appendChild(buildHistoryCard(row));
     }
 
-    async function openArchive() {
-      document.getElementById('archiveOverlay').classList.add('show');
+    function setArchiveFilter(filter) {
+      archiveFilter = filter;
+      document.getElementById('archiveOverlay').classList.toggle('mine', filter === 'finished');
+      for (const btn of document.querySelectorAll('#archiveFilter button')) btn.setAttribute('aria-pressed', String(btn.dataset.filter === filter));
+      document.getElementById('archiveOverlay').scrollTop = 0;
+      if (archiveRows) renderArchiveGrid();
+    }
+
+    async function openArchive(filter) {
+      setOverlay('archiveOverlay', true);
+      document.getElementById('menuOverlay').toggleAttribute('inert', true);
+      document.getElementById('archiveSubtitle').textContent = t('archiveSubtitle');
       showBannerIfReady();
-      if (!archiveRows) {
+      if (!archiveRows) renderSkeletonHistoryCards(document.getElementById('archiveGrid'), 12);
+      setArchiveFilter(typeof filter === 'string' ? filter : 'all');
+      if (archiveRows) return;
+      try {
+        // This week's painting joins the archive once the user has begun it.
+        const rows = (await releasedPuzzles()).filter((row) => isPast(row) || archiveMatches(row, 'started') || archiveMatches(row, 'finished'));
+        archiveRows = rows;
+        renderArchiveGrid();
+      } catch (err) {
+        console.error(err);
         const grid = document.getElementById('archiveGrid');
-        renderSkeletonHistoryCards(grid, 12);
-        archiveRows = await fetchPuzzleArchive();
+        grid.innerHTML = '';
+        grid.appendChild(quietMessage('asleep', t('offlineMessage')));
       }
-      renderArchiveGrid();
     }
 
     function closeArchive() {
-      document.getElementById('archiveOverlay').classList.remove('show');
+      setOverlay('archiveOverlay', false);
+      document.getElementById('menuOverlay').toggleAttribute('inert', false);
+    }
+
+    function openAbout() {
+      setOverlay('aboutOverlay', true);
+      document.getElementById('menuOverlay').toggleAttribute('inert', true);
+    }
+
+    function closeAbout() {
+      setOverlay('aboutOverlay', false);
+      document.getElementById('menuOverlay').toggleAttribute('inert', false);
+    }
+
+    function wireAbout() {
+      document.getElementById('aboutBtn').addEventListener('click', openAbout);
+      document.getElementById('aboutCloseBtn').addEventListener('click', closeAbout);
     }
 
     // iOS-style edge-swipe-back: a drag starting within EDGE px of the left
@@ -4442,6 +2533,7 @@
       function currentBackAction() {
         const archive = document.getElementById('archiveOverlay');
         if (archive && archive.classList.contains('show')) return closeArchive;
+        if (document.getElementById('aboutOverlay').classList.contains('show')) return closeAbout;
         const home = document.getElementById('homeBtn');
         if (home && home.classList.contains('show')) return backToMenu;
         return null;
@@ -4484,74 +2576,45 @@
     }
 
     function wireArchive() {
-      const openBtn = document.getElementById('menuArchiveBtn');
-      openBtn.addEventListener('click', openArchive);
+      document.getElementById('menuArchiveBtn').addEventListener('click', () => openArchive('all'));
       document.getElementById('archiveCloseBtn').addEventListener('click', closeArchive);
+      for (const btn of document.querySelectorAll('#archiveFilter button')) btn.addEventListener('click', () => setArchiveFilter(btn.dataset.filter));
     }
 
     function wireHomeButton() {
       const btn = document.getElementById('homeBtn');
-      btn.classList.add('show');
-      const topbar = document.querySelector('.topbar');
-      if (topbar) topbar.classList.add('hasBack');
+      btn.classList.add('show'); // read by wireSwipeBack
       btn.addEventListener('click', backToMenu);
-      btn.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        backToMenu();
-      });
     }
 
     function wireNumbersToggle() {
       const btn = document.getElementById('numbersToggleBtn');
-      btn.classList.add('show');
-      const topbar = document.querySelector('.topbar');
-      if (topbar) topbar.classList.add('hasNumbersToggle');
-
       const applyState = () => {
         btn.classList.toggle('active', hideNumbersEnabled);
         btn.setAttribute('aria-pressed', String(hideNumbersEnabled));
       };
       applyState();
-
-      const activate = () => {
+      btn.addEventListener('click', () => {
         hideNumbersEnabled = !hideNumbersEnabled;
         saveHideNumbersPref(hideNumbersEnabled);
         applyState();
         refreshAllNumberVisibility();
-      };
-      btn.addEventListener('click', activate);
-      btn.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        activate();
       });
     }
 
     function wireProgressToggle() {
       const btn = document.getElementById('progressToggleBtn');
       const bar = document.getElementById('topbarProgress');
-      btn.classList.add('show');
-      const topbar = document.querySelector('.topbar');
-      if (topbar) topbar.classList.add('hasProgressToggle');
-
       const applyState = () => {
         btn.classList.toggle('active', showProgressEnabled);
         btn.setAttribute('aria-pressed', String(showProgressEnabled));
-        if (bar) bar.classList.toggle('show', showProgressEnabled);
+        bar.classList.toggle('show', showProgressEnabled);
       };
       applyState();
-
-      const activate = () => {
+      btn.addEventListener('click', () => {
         showProgressEnabled = !showProgressEnabled;
         saveShowProgressPref(showProgressEnabled);
         applyState();
-      };
-      btn.addEventListener('click', activate);
-      btn.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        activate();
       });
     }
 
@@ -4570,10 +2633,9 @@
       return new Promise((resolve) => setTimeout(resolve, ms));
     }
 
-    // Matches the .splashSwatch CSS: the last swatch starts its 2.4s color-cycle
-    // after a 0.6s stagger delay, so 3000ms is when every swatch has completed
-    // one full cycle. Keep this in sync if those CSS values change.
-    const SPLASH_ANIMATION_MS = 3000;
+    // First launch: long enough for the logo's three dabs of paint to land (see
+    // .splashMark in app.css) and be seen. Later page loads skip it.
+    const SPLASH_ANIMATION_MS = 1900;
 
     // Tracked so showSplashForNavigation can cancel it — otherwise a
     // navigation started right after this page's own splash finished

@@ -1,0 +1,13 @@
+@font-face{font-family:"Libre Bodoni";src:url(../assets/fonts/libre-bodoni.woff2) format("woff2");font-weight:400 700}
+@font-face{font-family:"DM Sans";src:url(../assets/fonts/dm-sans.woff2) format("woff2");font-weight:100 1000}
+:root{--wall:#16211C;--raised:#20302A;--cream:#F6EFDD;--muted:#B9B49F;--gold:#D2A84E;--brass:#D8BE7E;--paper:#E9DFC6;--ink:#2A2620;--wood:#4A3425;--red:#C93A35;
+--serif:"Libre Bodoni",Didot,Georgia,serif;--sans:"DM Sans",system-ui,sans-serif;
+--t-13:13px;--t-15:15px;--t-17:17px;--t-22:22px;--t-28:28px}
+*{box-sizing:border-box;margin:0}
+body{background:var(--wall);color:var(--cream);font:400 var(--t-15)/1.4 var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.word{font-family:var(--serif);font-weight:500;text-transform:uppercase;letter-spacing:.14em;color:var(--gold);line-height:1}
+.ad{position:absolute;left:0;right:0;bottom:0;height:90px;display:grid;place-items:center;color:var(--muted);font-size:var(--t-13)}
+.ad span{width:728px;height:90px;display:grid;place-items:center;background:#1b2822;border:1px dashed #3b4b43}

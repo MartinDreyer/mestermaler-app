@@ -4,7 +4,7 @@
 # existing app. A recurring WKWebView paint bug (thumbnails/logo/archive
 # button silently not rendering) has only ever been fixed by a full
 # reinstall, never by an incremental Run — see the
-# comment above .menuTitle in index.html for the bug's history.
+# "Easy to break" section of AGENTS.md.
 #
 # Usage: npm run ios:fresh [-- <device-udid>]
 # With no udid given, uses the first connected physical device Xcode reports.
