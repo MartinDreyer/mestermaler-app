@@ -17,7 +17,6 @@
   "numbersToggleLabel": "Hide numbers on painted areas",
   "progressToggleLabel": "Show progress bar",
   "puzzleNumberTitle": "No. {{number}}",
-  "loading": "Loading the painting …",
   "loadingPuzzle": "Loading the painting …",
   "fitWarning": "This painting doesn't fully fit on screen — try rotating your device, or scroll/pinch to see the rest.",
   "zoomHintText": "Pinch or scroll to zoom in",

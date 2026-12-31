@@ -11,7 +11,16 @@ window.PnbThumbs = (function () {
   const TONES = 6;
   let sliceStart = 0;
 
+  // While held, the drawing under way waits at its next pause.
+  let held = null;
+  let letGo = () => {};
+  function hold(on) {
+    if (on && !held) held = new Promise((resolve) => { letGo = resolve; });
+    if (!on) { held = null; letGo(); }
+  }
+
   async function breathe() {
+    while (held) await held;
     if (performance.now() - sliceStart < SLICE_MS) return;
     await new Promise((resolve) => setTimeout(resolve));
     sliceStart = performance.now();
@@ -176,5 +185,5 @@ window.PnbThumbs = (function () {
     return job;
   }
 
-  return { get };
+  return { get, hold };
 })();

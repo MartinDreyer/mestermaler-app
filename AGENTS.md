@@ -77,7 +77,10 @@ There is no build step or framework: edit `index.html` and reload.
 4. When all regions are done, `revealOriginalInWrap` dissolves the painted version into the original, then
    shows its frame, plaque and facts from SMK's API and, if the painting has one, an AI-written text
    (`paintings.ai_summary`). Until then, nothing may show its title, artist or year, labels included.
-5. Responses and images are cached, so a puzzle that has been opened before also works offline. With
+5. The page is loaded once per launch. The studio lies at the bottom, and home, the archive and "Om" are opaque
+   screens over it. `moveTo` prepares the next screen out of sight, then `swapScreens` cross-fades. Everything a
+   painting attaches or schedules belongs to its `visit` (`signal`, `later`) and ends when it is left.
+6. Responses and images are cached, so a puzzle that has been opened before also works offline. With
    nothing cached, the app shows an offline or "no painting" screen.
 
 ## Easy to break
@@ -85,8 +88,12 @@ There is no build step or framework: edit `index.html` and reload.
 - **Unpainted thumbnails in WKWebView:** WebKit sometimes never paints parts of the menu although the
   DOM is right. The `translateZ(0)` layers on `.frame`, `.menuTitle` and `.menuArchiveBtn` fix
   it. It doesn't show up in Chrome or in the simulator reliably, so check on a real iPad.
-- **Layout after going back to the menu:** that navigation reloads the page, and WebKit can report an
-  old window size. `wireViewportSizeSync` corrects it.
+- **Never navigate with a reload.** It throws away all loaded pictures, blanks the screen and loads a new ad.
+  Use `moveTo`, and give every listener on a lasting element `{ signal: visit.signal }`. `tests/navigation.spec.js`
+  checks this.
+- **The ad banner is one native view for the app's whole life.** Each call to the plugin's `showBanner` replaces it
+  with a new ad, so only `admob.js` decides when. Its space (`--banner-h`) is reserved from the start.
+- **Layout at launch:** WebKit can report an old window size. `wireViewportSizeSync` corrects it.
 - **The reveal must not jump:** its box is sized from `reference_width`/`reference_height` before the
   photo loads.
 - **`iosScheme` must stay the default.** Switching it to `https` broke all image loading on devices.

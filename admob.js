@@ -18,16 +18,11 @@ window.PnbAdMob = (function () {
     return units && units[platform()];
   }
 
-  // The adaptive banner's real height only arrives async, via
-  // bannerAdSizeChanged, once the ad has actually loaded — reserving 0px
-  // until then makes the palette/canvas/menu content visibly jump upward the
-  // moment the ad appears. This app only ships on iPad (see CLAUDE.md), where
-  // an anchored adaptive banner at full width consistently comes back at
-  // 728x90 in testing, so reserve that height up front, synchronously, the
-  // instant a banner is requested — before the ad has even loaded — so the
-  // layout is already settled by the time it appears. bannerAdSizeChanged
-  // still corrects this afterwards if the real value ever differs.
-  const ESTIMATED_BANNER_H = 90;
+  // The banner's real height arrives only once an ad has loaded. Waiting for it would make
+  // everything above jump, so its space is reserved from the start and kept for the app's whole
+  // life, on every screen, also while no ad is showing. On an iPad the banner is 90 px high;
+  // bannerAdSizeChanged corrects this if it ever differs.
+  const BANNER_H = 90;
 
   // The native plugin's `margin` for BOTTOM_CENTER pins the banner's bottom
   // edge to (safeAreaLayoutGuide.bottom - margin) — see BannerExecutor.swift.
@@ -48,21 +43,14 @@ window.PnbAdMob = (function () {
     return inset;
   }
 
-  // index.html's content-reserving formulas (.canvas/.zoomControls/
-  // .menuOverlay/.archiveOverlay padding) all add `--banner-h` AND their own
-  // separate env(safe-area-inset-bottom) on top of it, because with the old
-  // margin:0 banner those were two distinct strips (ad, then blank safe
-  // area below it). Now that the banner is pushed down to physically fill
-  // the safe-area strip too, that inset is no longer blank — it's the
-  // bottom slice of the ad. Reserving the ad's full on-screen height *plus*
-  // that same inset again would double-count it and open a gap above the ad
-  // instead of below it. Subtracting the inset here keeps --banner-h equal
-  // to just the portion of the ad that sits above the safe area, so
-  // `--banner-h + env(safe-area-inset-bottom)` in those formulas still adds
-  // up to the ad's true total height, gapless either side.
+  // --banner-h is the banner's full height. It covers the safe area below it too, so app.css
+  // reserves whichever of the two is larger (--foot).
+  let bannerHeight = 0;
   function setBannerHeight(px) {
-    const reserved = Math.max(0, px - getSafeAreaInsetBottom());
-    document.documentElement.style.setProperty('--banner-h', reserved + 'px');
+    if (px === bannerHeight) return;
+    bannerHeight = px;
+    document.documentElement.style.setProperty('--banner-h', px + 'px');
+    window.dispatchEvent(new Event('resize')); // the canvas measures its room again
   }
 
   function isTestMode() {
@@ -122,7 +110,10 @@ window.PnbAdMob = (function () {
   let adsAllowed = Promise.resolve(false);
 
   function init() {
-    if (AdMobPlugin) adsAllowed = setUp();
+    if (AdMobPlugin) {
+      if (adUnitFor('banner')) setBannerHeight(BANNER_H);
+      adsAllowed = setUp();
+    }
     return adsAllowed;
   }
 
@@ -132,11 +123,11 @@ window.PnbAdMob = (function () {
       // present from until initialize() has run.
       await AdMobPlugin.initialize({ initializeForTesting: isTestMode() });
       AdMobPlugin.addListener('bannerAdSizeChanged', (info) => {
-        if (info && typeof info.height === 'number') setBannerHeight(info.height);
+        if (info && info.height > 0) setBannerHeight(info.height);
       });
       AdMobPlugin.addListener('bannerAdFailedToLoad', () => {
-        // No fill — don't leave an empty gutter reserved for an ad that isn't there.
-        setBannerHeight(0);
+        // The plugin has removed the banner. Its space stays; the next change of screen asks again.
+        banner = 'none';
       });
     } catch (_e) {
       return false; // Ad SDK failed to initialize — run without ads.
@@ -152,12 +143,19 @@ window.PnbAdMob = (function () {
     return true;
   }
 
+  // One banner for the app's whole life. The native view lies above the web view, so it stays
+  // where it is while screens change, and AdMob refreshes it on its own schedule. Every call to
+  // the plugin's showBanner removes that view and loads a new ad, so call it only when there is
+  // none, or when the iPad has been turned: the old one then has the wrong width.
+  let banner = 'none'; // 'none' | 'asked'
+  let bannerWidth = 0;
+
   async function showBanner() {
-    if (!AdMobPlugin) return;
-    const adId = adUnitFor('banner');
-    if (!adId) return;
-    setBannerHeight(ESTIMATED_BANNER_H); // reserve space before the ad loads, avoiding a layout jump
-    if (!(await adsAllowed)) { setBannerHeight(0); return; }
+    const adId = AdMobPlugin && adUnitFor('banner');
+    if (!adId || banner !== 'none') return;
+    banner = 'asked';
+    if (!(await adsAllowed)) { banner = 'none'; return; }
+    bannerWidth = window.innerWidth;
     try {
       await AdMobPlugin.showBanner({
         adId,
@@ -167,10 +165,19 @@ window.PnbAdMob = (function () {
         isTesting: !!(window.PNB_CONFIG && window.PNB_CONFIG.ADMOB_TEST_MODE),
       });
     } catch (_e) {
-      // No fill / network error — don't hold onto reserved space for nothing.
-      setBannerHeight(0);
+      banner = 'none';
     }
   }
+
+  let turnTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(turnTimer);
+    turnTimer = setTimeout(() => {
+      if (banner !== 'asked' || !bannerWidth || window.innerWidth === bannerWidth) return;
+      banner = 'none';
+      showBanner();
+    }, 400);
+  });
 
   // Occasionally an ad (esp. a video creative) gets stuck on screen without
   // ever firing a dismiss/fail event — seen in testing with a frozen black
