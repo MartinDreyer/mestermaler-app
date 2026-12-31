@@ -40,6 +40,26 @@ test.describe('menu', () => {
   });
 });
 
+test('titles use the bundled Josefin Sans, also for Danish letters; the rest is DM Sans', async ({ page }) => {
+  const fonts = [];
+  page.on('request', (r) => { if (/\.woff2/.test(r.url())) fonts.push(r.url()); });
+  await setUp(page, { lang: 'da' });
+  await page.goto('/index.html');
+  await expect(page.locator('#menuTodayStatus')).toHaveText('Ikke startet');
+  const family = (sel) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).fontFamily.split(',')[0].replace(/"/g, ''));
+  for (const sel of ['.menuTitle', '.wordmark', '#archiveOverlay h1', '#puzzleTitle']) expect(await family(sel)).toBe('Josefin Sans');
+  for (const sel of ['#menuTodayPlaque', '#menuArchiveBtn', '.swatches', '#topbarPercent']) expect(await family(sel)).toBe('DM Sans');
+  // A letter the font lacks would have the fallback's width.
+  const own = await page.evaluate(async () => {
+    await document.fonts.load('500 40px "Josefin Sans"', 'æøåÆØÅ');
+    const ctx = document.createElement('canvas').getContext('2d');
+    const width = (font, ch) => { ctx.font = `500 40px ${font}`; return ctx.measureText(ch).width; };
+    return [...'æøåÆØÅ'].filter((ch) => width('"Josefin Sans", monospace', ch) !== width('monospace', ch)).join('');
+  });
+  expect(own).toBe('æøåÆØÅ');
+  expect(fonts.every((url) => url.startsWith('http://127.0.0.1'))).toBe(true);
+});
+
 test('painting: tapping a region with the right color paints it', async ({ page }) => {
   await setUp(page, { lang: 'en' });
   await page.goto('/index.html');
