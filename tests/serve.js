@@ -1,5 +1,5 @@
 // Minimal static file server for the tests: serves the repo root (index.html,
-// admob.js, i18n/, museum/). config.js is replaced per test by tests/helpers.js.
+// admob.js, app.css, assets/, i18n/). config.js is replaced per test by tests/helpers.js.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');

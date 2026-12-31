@@ -31,8 +31,8 @@ const GOOGLE_TEST = {
 };
 const PROFILES = ['dev', 'testflight', 'prod'];
 const GENERATED_XCCONFIG = 'ios/App/mindfill.generated.xcconfig';
-const WEB_FILES = ['index.html', 'admob.js', 'logo.png'];
-const WEB_DIRS = ['i18n', 'museum'];
+const WEB_FILES = ['index.html', 'app.css', 'admob.js', 'thumbs.js'];
+const WEB_DIRS = ['i18n', 'assets'];
 
 class Problems {
   constructor() { this.list = []; }

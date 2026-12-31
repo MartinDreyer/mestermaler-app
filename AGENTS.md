@@ -51,7 +51,10 @@ There is no build step or framework: edit `index.html` and reload.
 
 ## Where things are
 
-- `index.html`: the whole app. `admob.js`: ads and GDPR consent.
+- `index.html`: the whole app. `app.css`: all styling; every colour and type size is a token at the top.
+  `thumbs.js`: draws and caches the small pictures of unfinished paintings. `admob.js`: ads and GDPR consent.
+- `assets/`: fonts, logo and the owl. `redesign/`: the report, screenshots and check scripts from the
+  redesign, and `harness/native-assets.js`, which draws the app icons and launch images. Not shipped.
 - `config.js`: local development settings. Release builds don't use it; `scripts/release.js`
   generates theirs from `release.config.json`.
 - `i18n/da.json`, `i18n/en.json`: all UI text. Both need the same keys. The app follows the
@@ -71,15 +74,16 @@ There is no build step or framework: edit `index.html` and reload.
    paints it white.
 3. Tapping a region with the right colour selected restores the fill. Progress is saved per puzzle
    in `localStorage`.
-4. When all regions are done, `revealOriginalInWrap` shows the original with facts from SMK's API and,
-   if the painting has one, an AI-written text (`paintings.ai_summary`).
+4. When all regions are done, `revealOriginalInWrap` dissolves the painted version into the original, then
+   shows its frame, plaque and facts from SMK's API and, if the painting has one, an AI-written text
+   (`paintings.ai_summary`). Until then, nothing may show its title, artist or year, labels included.
 5. Responses and images are cached, so a puzzle that has been opened before also works offline. With
    nothing cached, the app shows an offline or "no painting" screen.
 
 ## Easy to break
 
 - **Unpainted thumbnails in WKWebView:** WebKit sometimes never paints parts of the menu although the
-  DOM is right. The `translateZ(0)` layers on `.museumFrame`, `.menuTitle` and `.menuArchiveBtn` fix
+  DOM is right. The `translateZ(0)` layers on `.frame`, `.menuTitle` and `.menuArchiveBtn` fix
   it. It doesn't show up in Chrome or in the simulator reliably, so check on a real iPad.
 - **Layout after going back to the menu:** that navigation reloads the page, and WebKit can report an
   old window size. `wireViewportSizeSync` corrects it.
