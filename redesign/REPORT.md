@@ -80,7 +80,7 @@ Removed: "Aktivt billede", "Tidligere billeder", "Vælg en farve, og tryk på fe
 - There was no statistics view; the button shows the progress bar, as before. The percent is always visible.
 - There is no ad-free purchase in the code, so none is shown.
 - The splash is shorter: 1.9 seconds instead of 3, on the first launch only.
-- The logo's name is text in Libre Bodoni in the app. There is no drawn vector file of the full wordmark yet.
+- The logo's name is text in Josefin Sans in the app. There is no drawn vector file of the full wordmark yet.
 
 ## Not run, and docs
 
