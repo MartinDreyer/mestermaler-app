@@ -1,0 +1,3 @@
+// node snap.js <file> <out> <w> <h> [scale] [full]
+const { webkit } = require('@playwright/test');
+(async () => { const [f, o, w, h, s, full] = process.argv.slice(2); const b = await webkit.launch(); const p = await b.newPage({ viewport: { width: +w, height: +h }, deviceScaleFactor: +(s || 1) }); p.on('pageerror', (e) => console.log('ERR', e)); p.on('requestfailed', (r) => console.log('FAIL', r.url())); await p.goto('file://' + f); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(500); await p.screenshot({ path: o, fullPage: !!full, ...(o.endsWith('jpg') ? { type: 'jpeg', quality: 88 } : {}) }); await b.close(); })();

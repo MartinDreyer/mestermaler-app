@@ -21,8 +21,9 @@ appeared only on real hardware. The boxes are a template, so don't commit them c
 - [ ] Every thumbnail and the title are painted, not blank, also after coming back from a painting
 - [ ] Recent paintings wrap into a grid, in portrait and landscape
 - [ ] Older paintings open from the archive and keep separate progress
-- [ ] **Ad privacy choices** reopens the consent form
-- [ ] **Privacy policy** opens the right page in Safari, in the device's language
+- [ ] Unfinished paintings show only a number and a percentage, finished ones their title. The archive's three filters work
+- [ ] **About** > **Ad privacy choices** reopens the consent form
+- [ ] **About** > **Privacy policy** opens the right page in Safari, in the device's language
 
 ## Painting
 
@@ -36,7 +37,7 @@ appeared only on real hardware. The boxes are a template, so don't commit them c
 
 ## Finishing
 
-- [ ] The last region leads to a full-screen test ad, then the original painting and its facts, without anything jumping
+- [ ] The last region leads to a full-screen test ad, then the painting dissolves into the original, and its frame, plaque and facts appear, without anything jumping. A tap skips ahead
 - [ ] Reopening a finished painting goes straight to the finished view, without an ad
 
 ## Language and accessibility

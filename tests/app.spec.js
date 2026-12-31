@@ -4,12 +4,14 @@ const { setUp, paintEverything, PUZZLES, PRIVACY_URL } = require('./helpers');
 const painted = (page) => page.locator('#svgWrap svg path[data-painted="1"]').count();
 
 test.describe('menu', () => {
-  test('shows the active painting, history and an always-visible privacy policy link', async ({ page }) => {
+  test('shows the active painting, history and a privacy policy link that is always one tap away', async ({ page }) => {
     const { requests } = await setUp(page, { lang: 'en' });
     await page.goto('/index.html');
     await expect(page.locator('#menuOverlay')).toHaveClass(/show/);
     await expect(page.locator('#menuTodayStatus')).toHaveText('Not started');
     await expect(page.locator('#menuHistoryStrip .menuHistoryItem')).toHaveCount(2);
+    await expect(page.locator('#aboutBtn')).toBeVisible();
+    await page.locator('#aboutBtn').click();
     const policy = page.locator('#privacyPolicyBtn');
     await expect(policy).toBeVisible();
     await expect(policy).toHaveText('Privacy policy');
@@ -66,7 +68,7 @@ test('progress is saved and restored after going back to the menu', async ({ pag
   const before = await painted(page);
   expect(before).toBeGreaterThan(0);
   await page.locator('#homeBtn').click();
-  await expect(page.locator('#menuTodayStatus')).toHaveText('In progress');
+  await expect(page.locator('#menuTodayStatus')).toHaveText(/^([1-9]|[1-9]\d)% painted$/);
   await page.locator('#menuTodayCard').click();
   await expect.poll(() => painted(page)).toBe(before);
 });
@@ -81,6 +83,29 @@ test('archive lists past paintings and opens one', async ({ page }) => {
   await items.first().click();
   await expect(page).toHaveURL(new RegExp(`#puzzle=(${PUZZLES[0]}|${PUZZLES[1]})`));
   await expect(page.locator('#svgWrap svg path').first()).toBeAttached();
+});
+
+test('unfinished paintings give nothing away; finished ones show their title', async ({ page }) => {
+  await setUp(page, { lang: 'en' });
+  await page.goto('/index.html');
+  await page.locator('#menuArchiveBtn').click();
+  await expect(page.locator('#archiveGrid .menuHistoryItem')).toHaveCount(2);
+  const words = () => page.evaluate(() => [document.title, document.body.textContent, ...[...document.querySelectorAll('*')].flatMap((el) => ['aria-label', 'alt', 'title'].map((a) => el.getAttribute(a) || ''))].join(' '));
+  expect(await words()).not.toMatch(/Fixture/);
+  await page.goto('/index.html#puzzle=today');
+  await page.reload();
+  await expect(page.locator('#svgWrap svg path').first()).toBeAttached();
+  expect(await words()).not.toMatch(/Fixture/);
+  await paintEverything(page);
+  await expect(page.locator('#toArchiveBtn')).toBeVisible({ timeout: 20_000 });
+  await page.locator('#toArchiveBtn').click();
+  // "To the archive" lands on the user's own finished paintings.
+  await expect(page.locator('#archiveOverlay')).toHaveClass(/show/);
+  await expect(page.locator('#archiveGrid .menuHistoryItem')).toHaveCount(1);
+  await expect(page.locator('#archiveGrid .plaque')).toContainText('Current Fixture');
+  await page.locator('[data-filter=started]').click();
+  await expect(page.locator('#archiveGrid .menuHistoryItem')).toHaveCount(0);
+  await expect(page.locator('#archiveGrid')).toContainText('no paintings in progress', { ignoreCase: true });
 });
 
 test('offline on first launch shows the offline screen, and Try again recovers', async ({ page }) => {
@@ -98,8 +123,8 @@ test('no active puzzle shows a friendly message and still lists the archive', as
   await setUp(page, { lang: 'en', noActive: true });
   await page.goto('/index.html');
   await expect(page.locator('#menuTodayCard')).toBeDisabled();
-  await expect(page.locator('#menuTodayStatus')).not.toHaveText('');
-  await expect(page.locator('#menuTodayStatus')).not.toContainText(/supabase|http|error/i);
+  await expect(page.locator('#menuTodayMessage')).not.toHaveText('');
+  await expect(page.locator('#menuTodayMessage')).not.toContainText(/supabase|http|error/i);
   await expect(page.locator('#menuHistoryStrip .menuHistoryItem')).toHaveCount(2);
 });
 
@@ -113,6 +138,7 @@ test.describe('ad consent (mocked Google UMP)', () => {
     expect(at('initialize')).toBeLessThan(at('showConsentForm'));
     expect(at('showConsentForm')).toBeLessThan(at('requestTrackingAuthorization'));
     expect(at('requestTrackingAuthorization')).toBeLessThan(at('showBanner'));
+    await page.locator('#aboutBtn').click();
     await expect(page.locator('#privacyOptionsBtn')).toBeVisible();
     await page.locator('#privacyOptionsBtn').click();
     await expect.poll(() => page.evaluate(() => window.__adCalls)).toContain('showPrivacyOptionsForm');
@@ -122,6 +148,7 @@ test.describe('ad consent (mocked Google UMP)', () => {
     await setUp(page, { lang: 'en', adConsent: 'refused' });
     await page.goto('/index.html');
     await expect.poll(() => page.evaluate(() => window.__adCalls)).toContain('showConsentForm');
+    await page.locator('#aboutBtn').click();
     await expect(page.locator('#privacyOptionsBtn')).toBeVisible();
     await page.waitForTimeout(1500);
     const calls = await page.evaluate(() => window.__adCalls);
