@@ -28,7 +28,7 @@ async function open(browser, viewport, store, state = {}) {
     const file = u.pathname.split('/public/puzzles/')[1];
     if (file) {
       const f = decodeURIComponent(file), n = num(f), kind = f.endsWith('.svg') ? 'svg' : /thumb/i.test(f) ? 'thumb.jpg' : 'ref.jpg';
-      if ((state.noPhoto && kind === 'ref.jpg') || (state.noSvg && kind === 'svg')) return route.fulfill({ status: 404 });
+      if ((state.noPhoto && kind !== 'svg') || (state.noSvg && kind === 'svg')) return route.fulfill({ status: 404 });
       if (state.slowSvg && kind === 'svg') await sleep(4000);
       let p = path.join(D, `${n}.${kind}`); if (kind === 'ref.jpg' && !fs.existsSync(p)) p = path.join(D, `${n}.thumb.jpg`); // not every full photo is in the snapshot
       return fs.existsSync(p) ? route.fulfill({ path: p, contentType: kind === 'svg' ? 'image/svg+xml' : 'image/jpeg' }) : route.fulfill({ status: 404 });
@@ -58,7 +58,7 @@ if (require.main !== module) return; // used as a library by verify.js
       const dir = path.join(OUT, name); fs.mkdirSync(dir, { recursive: true });
       const shot = (page, f) => page.screenshot({ path: path.join(dir, f + '.jpg'), type: 'jpeg', quality: 85 });
       const canvas = async (page, n) => { await page.goto(`${BASE}#puzzle=${id(n)}`); await page.locator('#pnb-svg.show').waitFor(); await sleep(1200); };
-      const settle = (page) => page.waitForFunction(() => { const v = [...document.querySelectorAll('.pic.waiting')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.top < innerHeight && r.bottom > 0 && getComputedStyle(e).visibility !== 'hidden'; }); return !v.length; }, null, { timeout: 60000 }).then(() => sleep(700));
+      const settle = (page) => page.waitForFunction(() => { const v = [...document.querySelectorAll('.card .ph, #menuTodayCard:not(:disabled) .ph')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.top < innerHeight && r.bottom > 0 && getComputedStyle(e).visibility !== 'hidden'; }); return !v.length; }, null, { timeout: 60000 }).then(() => sleep(700));
       const home = async (page) => { await page.goto(BASE); await page.locator('#menuHistoryStrip button').first().waitFor(); await settle(page); };
       let p = await open(browser, viewport, seed);
       await home(p); await shot(p, '01-home');
@@ -72,7 +72,7 @@ if (require.main !== module) return; // used as a library by verify.js
       await p.locator('[data-filter=started]').click(); await sleep(400); await shot(p, '02d-archive-empty-started'); await p.locator('[data-filter=finished]').click(); await sleep(400); await shot(p, '02e-archive-empty-finished');
       p = await open(browser, viewport, { ...seed, pnb_progress_v1: { ...seed.pnb_progress_v1, [id(ACTIVE)]: { painted: [], completed: true } } }); await home(p); await shot(p, '01c-home-featured-finished');
       p = await open(browser, viewport, seed); await canvas(p, ACTIVE); await shot(p, '03-new-painting');
-      p = await open(browser, viewport, seed, { slowSvg: true }); await p.goto(`${BASE}#puzzle=${id(ACTIVE)}`); await p.locator('.paintingLoader').waitFor(); await sleep(900); await shot(p, '03b-loading');
+      p = await open(browser, viewport, seed, { slowSvg: true }); await p.goto(BASE); await p.locator('#splashOverlay').waitFor({ state: 'hidden' }); await p.evaluate(() => svgTexts.clear()); await p.locator('#menuTodayCard').click(); await p.locator('#busy.show').waitFor(); await sleep(400); await shot(p, '03b-loading');
       p = await open(browser, viewport, seed); await canvas(p, HALF);
       // The fixture must come back exactly as it was saved.
       const painted = await p.evaluate(() => [...document.querySelectorAll('#pnb-svg path[data-painted="1"]')].map((e) => +e.dataset.pnbIndex).sort((a, b) => a - b)), want = [...seed.pnb_progress_v1[id(HALF)].painted].sort((a, b) => a - b);

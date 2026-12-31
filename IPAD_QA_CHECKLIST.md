@@ -25,6 +25,13 @@ appeared only on real hardware. The boxes are a template, so don't commit them c
 - [ ] **About** > **Ad privacy choices** reopens the consent form
 - [ ] **About** > **Privacy policy** opens the right page in Safari, in the device's language
 
+## Moving between screens
+
+- [ ] Home, archive and paintings cross-fade straight into each other: no green screen, logo or empty frames
+- [ ] The ad stays put and keeps its size through all of it. Turning the iPad loads one that fits
+- [ ] Back leads to where the painting was opened from, with the archive's filter and scroll position kept
+- [ ] The canvas doesn't change size after it appears
+
 ## Painting
 
 - [ ] The wrong colour does nothing. The right one fills the region and lowers the count
