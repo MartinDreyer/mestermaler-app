@@ -39,6 +39,7 @@ appeared only on real hardware. The boxes are a template, so don't commit them c
 - [ ] Pinch to zoom and pan are smooth, and the page itself doesn't zoom or bounce
 - [ ] Hint moves to an unpainted region. After 3 hints, watching an ad gives 3 more
 - [ ] Fill (almost) all leaves one region, and never finishes the painting by itself
+- [ ] No message that the picture doesn't fit, in either orientation, when all of it is visible
 - [ ] Rotating keeps the progress and refits the canvas, and the palette has the right height
 - [ ] Force-quit halfway and reopen: the painted regions are still there
 
