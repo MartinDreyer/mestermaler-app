@@ -119,7 +119,10 @@
       </div>
     </section>
 
-    <div class="fitWarning" id="fitWarning" data-i18n="fitWarning"></div>
+    <div class="fitWarning" id="fitWarning" role="status">
+      <span data-i18n="fitWarning"></span>
+      <button type="button" class="iconBtn" id="fitWarningClose" data-i18n-aria="closeLabel"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
     <header class="topbar">
       <button type="button" class="iconBtn" id="homeBtn" data-i18n-aria="backToMenuLabel"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button>
       <!-- Only the number: title and artist are the surprise at the end. -->
@@ -923,33 +926,52 @@
       }
     }
 
-    // Belt-and-suspenders check: confirm the rendered element is actually fully
-    // contained within its wrapper (a couple of CSS px of rounding is fine). If it's
-    // ever not — a future regression, an unusual device viewport, etc. — surface a
-    // visible warning instead of silently letting the bottom get clipped off.
-    function checkFitsWithinWrap(el, wrapEl) {
-      const warningEl = document.getElementById('fitWarning');
-      if (!warningEl) return;
-      // The puzzle SVG is torn out of the DOM once the puzzle is completed
-      // (see revealOriginalInWrap) but this fn stays bound to a resize
-      // listener referencing it — a later resize/orientation-change would
-      // otherwise see a detached, zero-sized el and wrongly flag "doesn't
-      // fit" over the finished reveal screen.
-      if (!el.isConnected) return;
-      const elRect = el.getBoundingClientRect();
-      const wrapRect = wrapEl.getBoundingClientRect();
-      const tolerance = 1;
-      const fits =
-        elRect.width > 0 &&
-        elRect.height > 0 &&
-        elRect.top >= wrapRect.top - tolerance &&
-        elRect.left >= wrapRect.left - tolerance &&
-        elRect.bottom <= wrapRect.bottom + tolerance &&
-        elRect.right <= wrapRect.right + tolerance;
-      warningEl.classList.toggle('show', !fits);
-      if (!fits) {
-        console.warn('Puzzle does not fully fit its container', { elRect, wrapRect });
-      }
+    // Whether the whole picture is visible at default zoom, in the room between the toolbar, the
+    // paint tray and the ad. The user's own zoom doesn't count, so it is left out of the measuring.
+    function pictureFits(svg) {
+      const canvasEl = document.querySelector('.canvas');
+      const sheet = svg.querySelector('.sheet') || svg;
+      const zoomed = svg.style.transform;
+      svg.style.transform = 'none';
+      const pic = sheet.getBoundingClientRect();
+      svg.style.transform = zoomed;
+      const room = canvasEl.getBoundingClientRect(), style = getComputedStyle(canvasEl);
+      const pad = (side) => parseFloat(style[`padding${side}`]) || 0;
+      const slack = 1; // rounding
+      return pic.width > 0 && pic.height > 0
+        && pic.top >= room.top + pad('Top') - slack
+        && pic.left >= room.left + pad('Left') - slack
+        && pic.bottom <= room.bottom - pad('Bottom') + slack
+        && pic.right <= room.right - pad('Right') + slack;
+    }
+
+    // A note for the rare window that is too small for the picture. It goes by itself, and once it
+    // has been read or closed it stays away until the app is started again.
+    const FIT_NOTICE_MS = 6000;
+    let fitNoticeSeen = false;
+
+    function closeFitNotice() {
+      fitNoticeSeen = true;
+      document.getElementById('fitWarning').classList.remove('show');
+    }
+
+    // Looks when the painting is first seen, and again once a new window size has settled.
+    function watchFit(svg, visit) {
+      const notice = document.getElementById('fitWarning');
+      let settle = null, fade = null;
+      const check = () => {
+        clearTimeout(settle);
+        settle = visit.later(() => {
+          if (fitNoticeSeen || !svg.isConnected) return;
+          const fits = pictureFits(svg);
+          if (fits === !notice.classList.contains('show')) return;
+          notice.classList.toggle('show', !fits);
+          clearTimeout(fade);
+          if (!fits) fade = visit.later(closeFitNotice, FIT_NOTICE_MS);
+        }, 250);
+      };
+      visit.whenShown(check);
+      window.addEventListener('resize', check, { signal: visit.signal });
     }
 
     const MIN_ZOOM = 1;
@@ -2035,8 +2057,6 @@
         }
 
         svgWrap.innerHTML = '';
-        const fitWarningEl = document.getElementById('fitWarning');
-        if (fitWarningEl) fitWarningEl.classList.remove('show');
         const ratio = ratioOf(puzzle);
         layoutStage(ratio);
         window.addEventListener('resize', () => layoutStage(ratio), { signal });
@@ -2155,8 +2175,7 @@
         addSheet(annotated);
         // Now wire pan/zoom + tap-to-paint on the fitted SVG
         panzoomCtl = wireCanvasInteractions(annotated, svgWrap, paletteSelection, onCorrectPaint, signal);
-        checkFitsWithinWrap(annotated, svgWrap);
-        window.addEventListener('resize', () => checkFitsWithinWrap(annotated, svgWrap), { signal });
+        watchFit(annotated, visit);
         annotated.classList.add('show'); // read by the check scripts
         pnbMark('pnb:interactive');
         reportPerf();
@@ -2943,6 +2962,7 @@
         wireArchive();
         wireAbout();
         wireHomeButton();
+        document.getElementById('fitWarningClose').addEventListener('click', closeFitNotice);
         wireNumbersToggle();
         wireProgressToggle();
         document.getElementById('menuTodayCard').addEventListener('click', () => goToPuzzle('today'));

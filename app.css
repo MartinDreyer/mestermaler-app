@@ -320,8 +320,12 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 3px s
 .zoomHint { position: fixed; left: 50%; top: 38%; z-index: 65; display: grid; justify-items: center; gap: 8px; transform: translate(-50%, -50%); pointer-events: none; opacity: 0; transition: opacity 400ms ease; padding: 16px 22px; border-radius: 16px; background: var(--raised); box-shadow: 0 8px 24px var(--shade-3); font-weight: 600; }
 .zoomHint.show { opacity: 1; }
 .zoomHint .icon { width: 40px; height: 40px; stroke-width: 1.6; color: var(--gold); }
-.fitWarning { position: fixed; left: 50%; top: calc(var(--topbar-h) + 10px); z-index: 70; display: none; max-width: calc(100vw - 40px); transform: translateX(-50%); padding: 10px 16px; border-radius: 12px; background: var(--paper); color: var(--ink); box-shadow: 0 6px 18px var(--shade-2); }
-.fitWarning.show { display: block; }
+/* Taps go through it to the painting; only its button takes them. */
+.fitWarning { position: fixed; left: 50%; top: calc(var(--topbar-h) + 10px); z-index: 70; display: flex; align-items: center; gap: 6px; width: max-content; max-width: min(560px, calc(100vw - 40px)); transform: translateX(-50%); padding: 4px 4px 4px 16px; border-radius: 12px; background: var(--paper); color: var(--ink); box-shadow: 0 6px 18px var(--shade-2); pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 400ms ease, visibility 0s 400ms; }
+@media (orientation: landscape) { .fitWarning { left: calc((100% - var(--tray-w) - var(--sr)) / 2); max-width: min(560px, calc(100vw - var(--tray-w) - 40px)); } }
+.fitWarning.show { opacity: 1; visibility: visible; transition: opacity 400ms ease; }
+.fitWarning .iconBtn { color: var(--ink); pointer-events: auto; }
+.fitWarning .iconBtn:active { background: var(--brass-light); }
 
 /* ---- The unveiling ---- */
 .isRevealed .palette { opacity: 0; visibility: hidden; pointer-events: none; }
@@ -337,7 +341,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 3px s
 .svgWrap.revealed .pic { box-shadow: none; transition: box-shadow 900ms ease; }
 .svgWrap.revealed .pic > img { transition: opacity 2250ms ease; transform: translateZ(0); }
 /* The studio is put back in order out of sight, so nothing may still be fading when it is shown again. */
-.app.resetting :is(.topbar, .topbar *, .palette, .palette *, .easel) { transition: none !important; }
+.app.resetting :is(.topbar, .topbar *, .palette, .palette *, .easel, .fitWarning) { transition: none !important; }
 .paintedLayer .sheet { fill: var(--canvas); } .paintedLayer .sheetShade { fill: none; } .paintedLayer text { font-family: var(--sans); font-weight: 550; fill: var(--ink); }
 .pic > .paintedLayer .label { transition: opacity 500ms ease; }
 .pic > .paintedLayer.fade .label { opacity: 0; }
