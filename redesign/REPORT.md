@@ -32,7 +32,7 @@ Titles and artists in the screenshots are real. The year (1901), period and tech
 | `npx cap sync ios` | Succeeds in this worktree (development profile), with a temporary link to the main checkout's `node_modules`. The link made it write other plugin paths to `Package.swift`, so that file was restored |
 
 Repeat with `npm test`, `node redesign/harness/verify.js` and `node redesign/harness/shoot.js redesign/after` (rarer states: `shoot-states.js`).
-`node redesign/harness/flow.js <outDir>` films moving between the screens, frame by frame.
+`node redesign/harness/flow.js <outDir> [landscape]` films moving between the screens, frame by frame.
 The harness scripts need a local copy of the published paintings in `redesign/harness/data`, which is not in git because of its size.
 
 ## New screens and their nearest original

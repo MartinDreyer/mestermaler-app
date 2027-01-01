@@ -78,8 +78,10 @@ There is no build step or framework: edit `index.html` and reload.
    shows its frame, plaque and facts from SMK's API and, if the painting has one, an AI-written text
    (`paintings.ai_summary`). Until then, nothing may show its title, artist or year, labels included.
 5. The page is loaded once per launch. The studio lies at the bottom, and home, the archive and "Om" are opaque
-   screens over it. `moveTo` prepares the next screen out of sight, then `swapScreens` cross-fades. Everything a
-   painting attaches or schedules belongs to its `visit` (`signal`, `later`) and ends when it is left.
+   screens over it. `moveTo` shows the tapped button as pressed and prepares the next screen out of sight, then
+   `swapScreens` cross-fades. Opening a painting always shows the loader (`#busy`), at once and for a minimum time.
+   Other moves show it only after 300 ms of waiting. Everything a painting attaches or schedules belongs to its
+   `visit` (`signal`, `later`) and ends when it is left.
 6. Responses and images are cached, so a puzzle that has been opened before also works offline. With
    nothing cached, the app shows an offline or "no painting" screen.
 
