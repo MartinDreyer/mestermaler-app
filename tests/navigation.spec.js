@@ -151,10 +151,12 @@ const sinceTap = (page) => page.evaluate(() => window.__frames.filter((f) => f.a
 // The stretches in which the loader was up since the tap.
 const showings = (page) => page.evaluate(() => window.__busy.flatMap((b, i) => (b.on && b.at >= window.__tapped ? [{ from: b.at - window.__tapped, to: ((window.__busy[i + 1] || {}).at || Infinity) - window.__tapped }] : [])));
 
+// Holds back matching requests until the returned function is called; later ones then pass too.
 async function hold(page, pattern) {
-  const waiting = [];
-  await page.route(pattern, async (route) => { await new Promise((r) => waiting.push(r)); await route.fallback(); });
-  return () => { for (const r of waiting.splice(0)) r(); };
+  let open;
+  const gate = new Promise((r) => { open = r; });
+  await page.route(pattern, async (route) => { await gate; await route.fallback(); });
+  return open;
 }
 
 test('opening a painting: the loader is up within 100 ms, for at least 400 ms, and leaves with the cross-fade', async ({ page }) => {
@@ -204,10 +206,18 @@ test('whatever is tapped looks pressed within 100 ms, until its screen has opene
       // How the button looks: its own colours and the size of its frame.
       const el = document.querySelector(s), frame = el.querySelector('.frame');
       const look = () => { const cs = getComputedStyle(el); return [cs.backgroundColor, cs.color, frame && Math.round(frame.getBoundingClientRect().width)].join(); };
-      const before = look(), t0 = performance.now();
+      const before = look(), part = frame || el;
+      part.style.transition = 'none'; el.classList.add('pressed');
+      const different = look() !== before;
+      el.classList.remove('pressed'); void part.offsetWidth; part.style.transition = '';
+      if (!different) return `${s}: looks the same`;
+      const t0 = performance.now();
       el.click();
       if (!el.classList.contains('pressed')) return `${s}: not pressed at once`;
-      while (look() === before) { await new Promise((r) => requestAnimationFrame(r)); if (performance.now() - t0 > 1000) return `${s}: looks the same`; }
+      while (look() === before) {
+        await new Promise((r) => requestAnimationFrame(r));
+        if (!el.classList.contains('pressed')) return Infinity; // open before this machine drew a frame
+      }
       return performance.now() - t0;
     }, sel));
     expect(took[took.length - 1]).toEqual(expect.any(Number));
@@ -273,12 +283,13 @@ test('a quick second tap: the newest painting opens, and the loader neither rest
   await start(page);
   await page.evaluate(watch);
   for (const pause of [0, 60, 250]) {
-    await page.evaluate(async (ms) => {
+    const pressed = await page.evaluate(async (ms) => {
       const cards = document.querySelectorAll('#menuHistoryStrip .menuHistoryItem');
       window.__tapped = performance.now();
       cards[1].click(); await new Promise((r) => setTimeout(r, ms)); cards[0].click();
+      return [...cards].map((c) => c.classList.contains('pressed')).slice(0, 2);
     }, pause);
-    await expect(page.locator('#menuHistoryStrip .pressed')).toHaveCount(1);
+    expect(pressed).toEqual([true, false]);
     await inStudio(page);
     await page.waitForTimeout(400);
     expect(await page.evaluate(() => visit.puzzleId), `${pause} ms`).toBe(PUZZLES[1]);
@@ -315,9 +326,9 @@ test('a painting that cannot be fetched leaves the old screen in place, and Try 
   await page.locator('#menuTodayCard').click();
   await expect(page.locator('#offlineOverlay')).toBeVisible();
   state.offline = false;
-  await page.locator('#offlineTryAgainBtn').click();
-  await expect(page.locator('#busy')).toBeVisible();
+  await tap(page, '#offlineTryAgainBtn');
   await inStudio(page);
+  expect(await showings(page)).toHaveLength(1);
   await expect(page.locator('#offlineOverlay')).toBeHidden();
 });
 
@@ -412,14 +423,19 @@ test('reduced motion: no fades, still dots, and nothing moves or scales', async 
   await page.evaluate(watch);
   await page.locator('#menuArchiveBtn').click();
   await expect(page.locator('#archiveOverlay')).toBeVisible();
-  const frame = () => page.evaluate(() => { const el = document.querySelector('#archiveGrid .frame'), b = el.getBoundingClientRect(); return { spot: [b.x, b.y, b.width, b.height].join(), opacity: getComputedStyle(el).opacity }; });
-  const before = await frame();
-  await tap(page, '#archiveGrid .menuHistoryItem');
-  await page.waitForTimeout(100);
-  const pressed = await frame();
-  expect(pressed.spot).toBe(before.spot);
-  expect(pressed.opacity).not.toBe(before.opacity);
-  expect(await page.evaluate(() => document.getElementById('busy').getAnimations({ subtree: true }).length)).toBe(0);
+  // Looked at in the page for as long as the button is pressed: a check from outside can come too late.
+  const seen = await page.evaluate(async () => {
+    const card = document.querySelector('#archiveGrid .menuHistoryItem'), el = card.querySelector('.frame');
+    const look = () => { const b = el.getBoundingClientRect(); return { spot: [b.x, b.y, b.width, b.height].join(), opacity: getComputedStyle(el).opacity }; };
+    const before = look(), during = [];
+    card.click();
+    const moving = document.getElementById('busy').getAnimations({ subtree: true }).length;
+    while (card.classList.contains('pressed') && during.length < 1000) { during.push(look()); await new Promise((r) => requestAnimationFrame(r)); }
+    return { before, during, moving };
+  });
+  expect(seen.during.filter((d) => d.spot !== seen.before.spot)).toHaveLength(0);
+  expect(seen.during.some((d) => d.opacity !== seen.before.opacity)).toBe(true);
+  expect(seen.moving).toBe(0);
   await inStudio(page);
   const frames = await page.evaluate(() => window.__frames);
   expect(frames.filter((f) => f.fading)).toHaveLength(0);
