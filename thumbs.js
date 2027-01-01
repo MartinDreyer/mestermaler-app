@@ -98,14 +98,19 @@ window.PnbThumbs = (function () {
     canvas.width = w; canvas.height = h;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.lineJoin = 'round';
+    // WebKit saves drawing up and does it all when pixels are read: over 200 ms in one go, in which no tap
+    // is answered. Reading one pixel now and then has it done in pieces, so that `breathe` sees the time.
+    const carryOut = () => ctx.getImageData(0, 0, 1, 1);
     const shapes = [];
     for (const r of regions) { shapes.push(new Path2D(r.d)); await breathe(); }
     const fill = async (indexes, colour) => {
+      let waiting = 0;
       for (const i of indexes) {
         ctx.setTransform(scale, 0, 0, scale, 0, 0);
         ctx.lineWidth = 2.5 / scale;
         ctx.fillStyle = ctx.strokeStyle = colour(i);
         ctx.fill(shapes[i]); ctx.stroke(shapes[i]);
+        if (++waiting % 8 === 0) carryOut();
         await breathe();
       }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -152,6 +157,7 @@ window.PnbThumbs = (function () {
         const i = y * w + x;
         if ((tone[i] !== tone[i + 1] || tone[i] !== tone[i + w]) && !(done && done[i])) ctx.fillRect(x - dot / 2, y - dot / 2, dot, dot);
       }
+      if (y % 16 === 0) carryOut();
       await breathe();
     }
 
