@@ -459,3 +459,17 @@ test('small pictures are drawn a few shapes at a time, so a tap is never kept wa
   expect(most).toBeGreaterThan(0);
   expect(most).toBeLessThanOrEqual(10);
 });
+
+test('a finger on the screen pauses the drawing of small pictures, and lifting it lets it go on', async ({ page }) => {
+  await start(page);
+  await page.evaluate(() => { window.__held = []; const { hold } = PnbThumbs; PnbThumbs.hold = (on) => { window.__held.push(on); hold(on); }; });
+  await page.mouse.move(5, 5);
+  await page.mouse.down();
+  expect(await page.evaluate(() => window.__held)).toEqual([true]);
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => window.__held)).toEqual([true, false]);
+  // Opening a painting: held until it has opened, then let go.
+  await page.locator('#menuTodayCard').click();
+  await inStudio(page);
+  await expect.poll(() => page.evaluate(() => window.__held[window.__held.length - 1])).toBe(false);
+});
