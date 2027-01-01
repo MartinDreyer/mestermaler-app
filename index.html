@@ -58,8 +58,9 @@
       </svg>
       <div class="wordmark">MesterMaler</div>
     </div>
-    <!-- The only loader. Lies over the old screen when a move takes more than 300 ms. -->
-    <div class="busy" id="busy" role="status"><span class="busyDots" aria-hidden="true"><span></span><span></span><span></span></span><span id="busyText"></span></div>
+    <!-- The only loader. Lies over the old screen while a painting opens, or when another move is slow. -->
+    <div class="busy" id="busy" aria-hidden="true"><span class="busyDots"><span></span><span></span><span></span></span><span data-i18n="loadingPuzzle"></span></div>
+    <div class="spokenOnly" id="busySpoken" role="status"></div>
 
     <main class="menuOverlay" id="menuOverlay" inert>
       <header class="brand"><img src="assets/logo/mark.svg" alt="" /><h1 class="menuTitle"><span class="brandMind">Mester</span><span class="brandFill">Maler</span></h1></header>
@@ -2195,7 +2196,9 @@
       about: { level: 2, id: 'aboutOverlay' },
     };
     const FADE_MS = 200;
-    const LOADER_AFTER_MS = 300;
+    const LOADER_AFTER_MS = 300; // for home, the archive and "Om"; a painting shows it at once
+    const LOADER_IN_MS = 50; // its fade in, as in app.css
+    const LOADER_MIN_MS = 380; // once up it stays this long and then fades for FADE_MS, so it never just blinks
     let screen = null; // what the user sees; null until the first screen is ready
     let moveNo = 0;
     let openedFrom = 'home'; // where the back button in the studio leads
@@ -2210,9 +2213,43 @@
       history.replaceState(null, '', location.pathname + location.search + hash);
     }
 
+    let busySince = null; // when the loader came up, or null
+
     function setBusy(on) {
-      document.getElementById('busyText').textContent = on ? t('loadingPuzzle') : '';
+      if (on === (busySince !== null)) return; // already up: a newer tap neither restarts nor repeats it
+      busySince = on ? performance.now() : null;
+      // On a busy iPad the first frame can come late; the time then counts from when it can be seen.
+      if (on) requestAnimationFrame(() => { if (busySince !== null) busySince = Math.max(busySince, performance.now() - 50); });
+      document.getElementById('busySpoken').textContent = on ? t('loadingPuzzle') : ''; // VoiceOver
       document.getElementById('busy').classList.toggle('show', on);
+    }
+
+    async function loaderSeen() {
+      const left = busySince === null ? 0 : busySince + LOADER_MIN_MS - performance.now();
+      if (left > 0) await sleep(left);
+    }
+
+    // The button that was tapped stays pressed until its screen has opened.
+    let pressed = null;
+    function press(button) {
+      if (pressed) pressed.classList.remove('pressed');
+      pressed = button;
+      if (pressed) pressed.classList.add('pressed');
+    }
+
+    // A finger comes down a moment before its tap counts. Drawing small pictures pauses there, so that
+    // the page is free when the tap arrives. Once it is up, drawing goes on unless a painting is opening.
+    function wireTouchPause() {
+      let resume = null;
+      document.addEventListener('pointerdown', () => { clearTimeout(resume); PnbThumbs.hold(true); }, { passive: true });
+      const up = () => { clearTimeout(resume); resume = setTimeout(() => { if (!opening) PnbThumbs.hold(false); }, 100); };
+      document.addEventListener('pointerup', up, { passive: true });
+      document.addEventListener('pointercancel', up, { passive: true });
+    }
+
+    function tappedButton() {
+      const e = window.event;
+      return e && e.type === 'click' && e.target.closest ? e.target.closest('button') : null;
     }
 
     // Only the screen in view can be reached by touch, keyboard and VoiceOver.
@@ -2255,7 +2292,7 @@
     // `prepare` makes the next screen ready. The newest move wins: an older one still loading is dropped.
     async function moveTo(name, prepare) {
       const move = ++moveNo;
-      setBusy(false);
+      press(tappedButton());
       endFade(); // a tap during the last fade: finish it now
       if (visit && screen !== 'painting') endVisit(); // left, or still being prepared
       if (screen === 'painting' && visit && name !== 'painting') {
@@ -2264,23 +2301,34 @@
       }
       lastMove = () => moveTo(name, prepare);
       PnbThumbs.hold(name === 'painting'); // drawing small pictures gives way to the painting being opened
+      if (name === 'painting' && !splashUp) setBusy(true);
       const loader = setTimeout(() => { if (move === moveNo && !splashUp) setBusy(true); }, LOADER_AFTER_MS);
+      let failed = null;
       try {
-        await prepare();
+        // Let the tapped button and the loader be drawn first: preparing can keep the page busy.
+        if (!splashUp) { await nextFrame(); await nextFrame(); }
+        if (busySince !== null) await sleep(LOADER_IN_MS);
+        if (move === moveNo) await prepare();
       } catch (err) {
-        if (move === moveNo) showMoveError(err);
-        return false;
-      } finally {
-        clearTimeout(loader);
-        if (move === moveNo) { setBusy(false); PnbThumbs.hold(false); }
+        failed = err;
       }
-      if (move !== moveNo) return false;
+      clearTimeout(loader);
+      if (move === moveNo) await loaderSeen();
+      if (move !== moveNo) return false; // the loader, if up, now belongs to the newer move
+      setBusy(false); // fades out together with the change of screen below
+      if (failed) {
+        PnbThumbs.hold(false);
+        press(null);
+        showMoveError(failed);
+        return false;
+      }
       document.getElementById('offlineOverlay').classList.remove('show');
       const left = screen === 'painting' && name !== 'painting' ? visit : null;
       if (name !== 'painting') { setHash(''); document.title = t('appTitle'); }
       showBannerIfReady();
       await swapScreens(name);
       if (left && left === visit) endVisit(); // not a newer visit, begun while this one faded
+      if (move === moveNo) { PnbThumbs.hold(false); press(null); }
       return true;
     }
 
@@ -2291,14 +2339,13 @@
 
     let opening = null;
     async function goToPuzzle(idOrToday) {
-      if (opening === idOrToday) return; // a second tap on the same painting
-      opening = idOrToday;
+      if (opening && opening.id === idOrToday && opening.move === moveNo) return; // a second tap on the same painting
       if (screen === 'home' || screen === 'archive') openedFrom = screen;
-      try {
-        await moveTo('painting', () => preparePainting(idOrToday));
-      } finally {
-        if (opening === idOrToday) opening = null;
-      }
+      const moving = moveTo('painting', () => preparePainting(idOrToday));
+      const mine = opening = { id: idOrToday, move: moveNo };
+      lastMove = () => goToPuzzle(idOrToday);
+      await moving;
+      if (opening === mine) opening = null;
       if (visit && screen === 'painting') visit.show();
     }
 
@@ -2810,6 +2857,7 @@
     }
 
     function wireArchive() {
+      wireTouchPause();
       document.getElementById('menuArchiveBtn').addEventListener('click', () => showArchive('all'));
       document.getElementById('archiveCloseBtn').addEventListener('click', showHome);
       for (const btn of document.querySelectorAll('#archiveFilter button')) btn.addEventListener('click', () => setArchiveFilter(btn.dataset.filter));

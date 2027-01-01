@@ -28,6 +28,8 @@ appeared only on real hardware. The boxes are a template, so don't commit them c
 ## Moving between screens
 
 - [ ] Home, archive and paintings cross-fade straight into each other: no green screen, logo or empty frames
+- [ ] What you tap reacts at once. Opening a painting shows "Loading the painting …" right away, over the old
+      screen, without blinking, and VoiceOver says it once
 - [ ] The ad stays put and keeps its size through all of it. Turning the iPad loads one that fits
 - [ ] Back leads to where the painting was opened from, with the archive's filter and scroll position kept
 - [ ] The canvas doesn't change size after it appears
