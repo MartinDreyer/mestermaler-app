@@ -442,3 +442,20 @@ test('reduced motion: no fades, still dots, and nothing moves or scales', async 
   expect(frames.some((f) => f.loader === 1)).toBe(true);
   expect(frames.filter((f) => f.loader && f.loader !== 1)).toHaveLength(0);
 });
+
+test('small pictures are drawn a few shapes at a time, so a tap is never kept waiting', async ({ page }) => {
+  await start(page);
+  // WebKit saves drawing up until pixels are read. Counts how much is saved up at most.
+  const most = await page.evaluate(async () => {
+    const proto = CanvasRenderingContext2D.prototype, { fill, getImageData } = proto;
+    let saved = 0, max = 0;
+    proto.fill = function (...a) { saved += 1; max = Math.max(max, saved); return fill.apply(this, a); };
+    proto.getImageData = function (...a) { saved = 0; return getImageData.apply(this, a); };
+    const regions = Array.from({ length: 100 }, (_, i) => ({ d: `M${i % 10} ${Math.floor(i / 10)}h1v1h-1z`, rgb: i % 2 ? [20, 20, 20] : [220, 220, 220] }));
+    await PnbThumbs.get({ id: 'many', painted: [0, 1, 2], longSide: 200, paper: '#fff', line: '#000' }, async () => ({ regions, palette: [{ rgb: [20, 20, 20] }, { rgb: [220, 220, 220] }], width: 10, height: 10 }));
+    Object.assign(proto, { fill, getImageData });
+    return max;
+  });
+  expect(most).toBeGreaterThan(0);
+  expect(most).toBeLessThanOrEqual(10);
+});
