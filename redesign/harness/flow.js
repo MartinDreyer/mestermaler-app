@@ -1,5 +1,5 @@
-// Films home > archive > painting > back > another painting > back in the real app, as numbered frames.
-//   node redesign/harness/flow.js <outDir>
+// Films home > painting > back > archive > painting > back > another painting > back in the real app, as numbered frames.
+//   node redesign/harness/flow.js <outDir> [landscape]
 // Requests get 150 ms of latency, and a stand-in for the native ad banner behaves like the plugin's
 // iOS code: every showBanner removes the old banner and shows a new one when it has loaded.
 const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
@@ -22,7 +22,7 @@ const banner = () => {
   const server = spawn(process.execPath, [path.join(ROOT, 'tests/serve.js'), String(PORT)]); await sleep(500);
   const b = await webkit.launch();
   try {
-    const page = await open(b, { width: 820, height: 1180 }, { ...seed, pnb_swatch_hint_seen: '1', pnb_zoom_hint_seen: '1' });
+    const page = await open(b, process.argv[3] === 'landscape' ? { width: 1180, height: 820 } : { width: 820, height: 1180 }, { ...seed, pnb_swatch_hint_seen: '1', pnb_zoom_hint_seen: '1' });
     let loads = 0; page.on('domcontentloaded', () => { loads += 1; });
     await page.addInitScript(banner);
     const cfg = { APP_NAME: 'MesterMaler', PRIVACY_POLICY_URL: 'https://example.test/', SUPABASE_URL: 'https://mock-supabase.test', SUPABASE_PUBLISHABLE_KEY: 'x', ENV: 'production', LANG: 'da', ADMOB_TEST_MODE: true, ADMOB_HINT_REWARD_COUNT: 3, ADMOB_AD_UNITS: { banner: { ios: 'test' } } };
@@ -34,6 +34,8 @@ const banner = () => {
     const tap = async (name, sel, i = 0) => { step = name; await page.locator(sel).nth(i).evaluate((e) => e.click()); };
     const start = loads;
     const archive = async () => { if (!await page.locator('#archiveOverlay.show').count()) { await tap('archive-again', '#menuArchiveBtn'); await page.locator('#archiveGrid button').first().waitFor(); await sleep(1200); } };
+    await tap('from-home', '#menuTodayCard'); await page.locator('#pnb-svg.show').waitFor(); await sleep(1500);
+    await tap('back-home', '#homeBtn'); await sleep(2200);
     await tap('to-archive', '#menuArchiveBtn'); await page.locator('#archiveGrid button').first().waitFor(); await sleep(2500);
     await page.locator('#archiveOverlay').evaluate((e) => { e.scrollTop = 500; }); await sleep(1500);
     await tap('to-painting-1', '#archiveGrid button', 9); await page.locator('#pnb-svg.show').waitFor(); await sleep(1500);

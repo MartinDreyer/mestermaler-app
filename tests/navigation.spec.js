@@ -16,11 +16,14 @@ function watch() {
     const fading = [...document.querySelectorAll('.menuOverlay, .archiveOverlay')].some((el) => getComputedStyle(el).opacity !== '1');
     window.__frames.push({
       at: performance.now(),
-      splash: visible('#splashOverlay'), covered, fading, loader: visible('#busy'),
+      splash: visible('#splashOverlay'), covered, fading, loader: visible('#busy') && Number(getComputedStyle(document.querySelector('#busy')).opacity),
+      spot: (() => { const b = document.querySelector('#busy').getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round).join(); })(),
+      busyOn: document.querySelector('#busy').classList.contains('show'), spoken: document.querySelector('#busySpoken').textContent,
+      home: document.querySelector('#menuOverlay').classList.contains('show'), studio: screen === 'painting',
       canvas: box ? [box.x, box.y, box.width, box.height].map(Math.round).join() : null,
       foot: getComputedStyle(document.querySelector('.canvas')).paddingBottom,
       screens: ['#menuOverlay', '#archiveOverlay'].filter(visible).length,
-      waiting: [...document.querySelectorAll('.card .ph')].filter((el) => { const b = el.getBoundingClientRect(); return visible(`#${el.closest('main, section').id}`) && b.top < innerHeight && b.bottom > 0; }).length,
+      waiting: [...document.querySelectorAll('.card .ph')].filter((el) => { const b = el.getBoundingClientRect(); return visible(`#${el.closest('.menuOverlay, .archiveOverlay').id}`) && b.top < innerHeight && b.bottom > 0; }).length,
     });
     requestAnimationFrame(look);
   };
@@ -137,23 +140,154 @@ test('taps during a fade: the newest one wins', async ({ page }) => {
   expect(await page.evaluate(() => visit.puzzleId)).toBe(PUZZLES[0]);
 });
 
-test('one loader, only after 300 ms of waiting, over the old screen', async ({ page }) => {
-  const state = {};
-  await start(page, state);
-  await page.evaluate(() => svgTexts.clear());
-  let release;
-  await page.route('**/puzzle.svg', async (route) => { await new Promise((r) => { release = r; }); await route.fallback(); });
+// Clicks and remembers when, so that frames can be timed from the tap.
+const tap = (page, sel, nth = 0) => page.evaluate(([s, n]) => { const el = document.querySelectorAll(s)[n]; window.__tapped = performance.now(); el.click(); }, [sel, nth]);
+// What the watcher saw from the tap on, with the time counted from it.
+const sinceTap = (page) => page.evaluate(() => window.__frames.filter((f) => f.at >= window.__tapped).map((f) => ({ ...f, at: f.at - window.__tapped })));
+// The stretches in which the loader was up.
+const showings = (frames) => frames.filter((f, i) => f.busyOn && !(frames[i - 1] || {}).busyOn).map((first) => ({ from: first.at, to: (frames.find((f) => f.at > first.at && !f.busyOn) || {}).at }));
+
+async function hold(page, pattern) {
+  const waiting = [];
+  await page.route(pattern, async (route) => { await new Promise((r) => waiting.push(r)); await route.fallback(); });
+  return () => { for (const r of waiting.splice(0)) r(); };
+}
+
+test('opening a painting: the loader is up within 100 ms, for at least 400 ms, and leaves with the cross-fade', async ({ page }) => {
+  await start(page, { adConsent: 'accepted' });
   await page.evaluate(watch);
-  await page.evaluate(() => { document.getElementById('menuTodayCard').addEventListener('click', () => { window.__tapped = performance.now(); }, true); });
-  await page.locator('#menuTodayCard').click();
+  // The lower limits hold in every round. How soon it is seen also depends on how busy the test machine
+  // is, so that has to be met in the quickest round, with a few more tries if needed.
+  const seenAfter = [];
+  let left = 0;
+  for (let round = 1; round <= 3 || (Math.min(...seenAfter) > 100 && round <= 10); round++) {
+    await tap(page, '#menuTodayCard');
+    await inStudio(page);
+    await page.waitForTimeout(400);
+    const frames = await sinceTap(page);
+    const up = showings(frames);
+    expect(up, `round ${round}`).toHaveLength(1);
+    seenAfter.push(frames.find((f) => f.loader === 1).at);
+    // In view for at least 400 ms: 380 in full, then the fade.
+    expect(up[0].to, `round ${round}`).toBeGreaterThanOrEqual(380);
+    expect(frames.filter((f) => f.loader > 0).pop().at - up[0].from, `round ${round}`).toBeGreaterThanOrEqual(400);
+    // While it is up the old screen stays, whole; it leaves as the painting comes.
+    expect(frames.filter((f) => f.busyOn && (!f.home || f.studio)), `round ${round}`).toHaveLength(0);
+    const leaving = frames.filter((f) => !f.busyOn && f.loader > 0);
+    expect(leaving.filter((f) => !f.studio && !f.home), `round ${round}`).toHaveLength(0);
+    if (leaving.some((f) => f.studio && f.fading)) left += 1;
+    expect(frames.filter((f) => !f.covered && !f.canvas), `round ${round}`).toHaveLength(0);
+    expect(new Set(frames.filter((f) => f.loader).map((f) => f.spot)).size, `round ${round}`).toBe(1);
+    // Said once.
+    expect(frames.filter((f, i) => f.spoken && f.spoken !== (frames[i - 1] || {}).spoken).map((f) => f.spoken), `round ${round}`).toEqual(['Loading the painting …']);
+    await page.locator('#homeBtn').click();
+    await expect.poll(() => page.evaluate(() => screen === 'home' && !document.querySelector('#svgWrap > *'))).toBe(true);
+  }
+  expect(left).toBeGreaterThan(0); // seen fading together with the screens
+  expect(Math.min(...seenAfter)).toBeLessThanOrEqual(100);
+  // Clear of the ad.
+  expect(await page.evaluate(() => document.getElementById('busy').getBoundingClientRect().bottom < innerHeight - 90)).toBe(true);
+});
+
+test('whatever is tapped looks pressed within 100 ms, until its screen has opened', async ({ page }) => {
+  await start(page);
+  const took = [];
+  const check = async (sel, done) => {
+    took.push(await page.evaluate(async (s) => {
+      // How the button looks: its own colours and the size of its frame.
+      const el = document.querySelector(s), frame = el.querySelector('.frame');
+      const look = () => { const cs = getComputedStyle(el); return [cs.backgroundColor, cs.color, frame && Math.round(frame.getBoundingClientRect().width)].join(); };
+      const before = look(), t0 = performance.now();
+      el.click();
+      if (!el.classList.contains('pressed')) return `${s}: not pressed at once`;
+      while (look() === before) { await new Promise((r) => requestAnimationFrame(r)); if (performance.now() - t0 > 1000) return `${s}: looks the same`; }
+      return performance.now() - t0;
+    }, sel));
+    expect(took[took.length - 1]).toEqual(expect.any(Number));
+    await expect.poll(() => page.evaluate(() => screen)).toBe(done);
+    await expect(page.locator('.pressed')).toHaveCount(0);
+  };
+  await check('#aboutBtn', 'about');
+  await check('#aboutCloseBtn', 'home');
+  await check('#menuArchiveBtn', 'archive');
+  await check('#archiveGrid .menuHistoryItem', 'painting');
+  await check('#homeBtn', 'archive');
+  await check('#archiveCloseBtn', 'home');
+  await check('#menuTodayCard', 'painting');
+  await check('#homeBtn', 'home');
+  await check('#menuHistoryStrip .menuHistoryItem', 'painting');
+  expect(Math.min(...took)).toBeLessThanOrEqual(100); // the quickest: the test machine may be busy
+  const slowest = await page.evaluate(() => Math.max(...[...document.querySelectorAll('#menuTodayCard, .menuHistoryItem, #menuArchiveBtn, #homeBtn, #archiveCloseBtn')].flatMap((el) => { el.classList.add('pressed'); const s = [el.querySelector('.frame') || el].flatMap((x) => getComputedStyle(x).transitionDuration.split(',').map(parseFloat)); el.classList.remove('pressed'); return s; })));
+  expect(slowest).toBeLessThanOrEqual(0.05);
+});
+
+test('slow network: one steady loader over the old screen until the painting is there', async ({ page }) => {
+  await start(page);
+  await page.evaluate(() => svgTexts.clear());
+  const release = await hold(page, '**/puzzle.svg');
+  await page.evaluate(watch);
+  await tap(page, '#menuTodayCard');
+  await page.waitForTimeout(1500);
   await expect(page.locator('#busy')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.__frames.some((f) => f.loader))).toBe(true);
-  expect(await page.evaluate(() => window.__frames.find((f) => f.loader).at - window.__tapped)).toBeGreaterThanOrEqual(295);
   await expect(page.locator('#menuOverlay')).toBeVisible();
   release();
   await inStudio(page);
   await expect(page.locator('#busy')).toBeHidden();
-  expect((await page.evaluate(() => window.__frames)).filter((f) => !f.covered && !f.canvas)).toHaveLength(0);
+  const frames = await sinceTap(page);
+  expect(showings(frames)).toHaveLength(1);
+  expect(frames.filter((f) => !f.covered && !f.canvas)).toHaveLength(0);
+});
+
+test('the archive, "Om" and back show the loader only after 300 ms of waiting', async ({ page }) => {
+  await start(page);
+  await page.evaluate(watch);
+  await tap(page, '#aboutBtn');
+  await page.waitForTimeout(500);
+  await tap(page, '#aboutCloseBtn');
+  await page.waitForTimeout(500);
+  await tap(page, '#menuArchiveBtn');
+  await page.waitForTimeout(500);
+  await tap(page, '#archiveCloseBtn');
+  await page.waitForTimeout(500);
+  expect((await page.evaluate(() => window.__frames)).filter((f) => f.loader || f.busyOn)).toHaveLength(0);
+  // The list has to be fetched again, slowly.
+  const release = await hold(page, '**/rest/v1/rotation_schedule**');
+  await page.evaluate(() => { homeData = null; });
+  await tap(page, '#menuArchiveBtn');
+  await expect(page.locator('#busy')).toBeVisible();
+  release();
+  await expect.poll(() => page.evaluate(() => screen)).toBe('archive');
+  await page.waitForTimeout(300);
+  const up = showings(await sinceTap(page));
+  expect(up).toHaveLength(1);
+  expect(up[0].from).toBeGreaterThanOrEqual(295);
+  expect(up[0].to - up[0].from).toBeGreaterThanOrEqual(340); // 380, measured between two frames
+});
+
+test('a quick second tap: the newest painting opens, and the loader neither restarts nor flickers', async ({ page }) => {
+  await start(page);
+  await page.evaluate(watch);
+  for (const pause of [0, 60, 250]) {
+    await page.evaluate(async (ms) => {
+      const cards = document.querySelectorAll('#menuHistoryStrip .menuHistoryItem');
+      window.__tapped = performance.now();
+      cards[1].click(); await new Promise((r) => setTimeout(r, ms)); cards[0].click();
+    }, pause);
+    await expect(page.locator('#menuHistoryStrip .pressed')).toHaveCount(1);
+    await inStudio(page);
+    await page.waitForTimeout(400);
+    expect(await page.evaluate(() => visit.puzzleId), `${pause} ms`).toBe(PUZZLES[1]);
+    const frames = await sinceTap(page);
+    expect(showings(frames), `${pause} ms`).toHaveLength(1);
+    const full = frames.findIndex((f) => f.loader === 1);
+    expect(frames.slice(full).filter((f) => f.busyOn && f.loader !== 1), `${pause} ms`).toHaveLength(0);
+    await page.locator('#homeBtn').click();
+    await expect.poll(() => page.evaluate(() => screen === 'home' && !document.querySelector('#svgWrap > *'))).toBe(true);
+  }
+  // A painting, another one, and the first again: it opens.
+  await page.evaluate(() => { const c = document.querySelectorAll('#menuHistoryStrip .menuHistoryItem'); c[0].click(); document.getElementById('menuArchiveBtn').click(); c[0].click(); });
+  await inStudio(page);
+  expect(await page.evaluate(() => visit.puzzleId)).toBe(PUZZLES[1]);
 });
 
 test('a painting that cannot be fetched leaves the old screen in place, and Try again opens it', async ({ page }) => {
@@ -163,14 +297,21 @@ test('a painting that cannot be fetched leaves the old screen in place, and Try 
   await expect(page.locator('#splashOverlay')).toBeHidden();
   await page.evaluate(async () => { svgTexts.clear(); for (const k of await caches.keys()) await caches.delete(k); for (const k of Object.keys(localStorage)) if (k.startsWith('pnb_cache_svg')) localStorage.removeItem(k); });
   state.offline = true;
-  await page.locator('#menuTodayCard').click();
+  await page.evaluate(watch);
+  await tap(page, '#menuTodayCard');
   await expect(page.locator('#offlineOverlay')).toBeVisible();
+  await expect(page.locator('#busy')).toBeHidden();
+  await expect(page.locator('.pressed')).toHaveCount(0);
+  const up = showings(await sinceTap(page));
+  expect(up).toHaveLength(1);
+  expect(up[0].to - up[0].from).toBeGreaterThanOrEqual(340); // 380, measured between two frames
   await page.locator('#offlineCloseBtn').click();
   await expect(page.locator('#menuTodayCard')).toBeVisible();
   await page.locator('#menuTodayCard').click();
   await expect(page.locator('#offlineOverlay')).toBeVisible();
   state.offline = false;
   await page.locator('#offlineTryAgainBtn').click();
+  await expect(page.locator('#busy')).toBeVisible();
   await inStudio(page);
   await expect(page.locator('#offlineOverlay')).toBeHidden();
 });
@@ -260,13 +401,23 @@ test('home does not change layout after it is first seen', async ({ page }) => {
   expect(await page.evaluate(() => [...window.__spots])).toHaveLength(1);
 });
 
-test('reduced motion: the screens change without a fade', async ({ page }) => {
+test('reduced motion: no fades, still dots, and nothing moves or scales', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await start(page);
   await page.evaluate(watch);
   await page.locator('#menuArchiveBtn').click();
   await expect(page.locator('#archiveOverlay')).toBeVisible();
-  await page.locator('#archiveGrid .menuHistoryItem').first().click();
+  const frame = () => page.evaluate(() => { const el = document.querySelector('#archiveGrid .frame'), b = el.getBoundingClientRect(); return { spot: [b.x, b.y, b.width, b.height].join(), opacity: getComputedStyle(el).opacity }; });
+  const before = await frame();
+  await tap(page, '#archiveGrid .menuHistoryItem');
+  await page.waitForTimeout(100);
+  const pressed = await frame();
+  expect(pressed.spot).toBe(before.spot);
+  expect(pressed.opacity).not.toBe(before.opacity);
+  expect(await page.evaluate(() => document.getElementById('busy').getAnimations({ subtree: true }).length)).toBe(0);
   await inStudio(page);
-  expect((await page.evaluate(() => window.__frames)).filter((f) => f.fading)).toHaveLength(0);
+  const frames = await page.evaluate(() => window.__frames);
+  expect(frames.filter((f) => f.fading)).toHaveLength(0);
+  expect(frames.some((f) => f.loader === 1)).toBe(true);
+  expect(frames.filter((f) => f.loader && f.loader !== 1)).toHaveLength(0);
 });
