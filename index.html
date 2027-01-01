@@ -2237,6 +2237,16 @@
       if (pressed) pressed.classList.add('pressed');
     }
 
+    // A finger comes down a moment before its tap counts. Drawing small pictures pauses there, so that
+    // the page is free when the tap arrives. Once it is up, drawing goes on unless a painting is opening.
+    function wireTouchPause() {
+      let resume = null;
+      document.addEventListener('pointerdown', () => { clearTimeout(resume); PnbThumbs.hold(true); }, { passive: true });
+      const up = () => { clearTimeout(resume); resume = setTimeout(() => { if (!opening) PnbThumbs.hold(false); }, 100); };
+      document.addEventListener('pointerup', up, { passive: true });
+      document.addEventListener('pointercancel', up, { passive: true });
+    }
+
     function tappedButton() {
       const e = window.event;
       return e && e.type === 'click' && e.target.closest ? e.target.closest('button') : null;
@@ -2847,6 +2857,7 @@
     }
 
     function wireArchive() {
+      wireTouchPause();
       document.getElementById('menuArchiveBtn').addEventListener('click', () => showArchive('all'));
       document.getElementById('archiveCloseBtn').addEventListener('click', showHome);
       for (const btn of document.querySelectorAll('#archiveFilter button')) btn.addEventListener('click', () => setArchiveFilter(btn.dataset.filter));
