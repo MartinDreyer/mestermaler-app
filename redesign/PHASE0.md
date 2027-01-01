@@ -1,5 +1,7 @@
 # Phase 0 notes
 
+How the app was before the redesign. Since then, changing screen no longer reloads the page; see `AGENTS.md`.
+
 ## Map (all in `index.html` unless noted)
 - **Routes:** menu (no hash) and `#puzzle=<id|today>`. Every change of screen is a page reload behind the splash. The archive is an overlay on the menu; the reveal replaces the canvas in place.
 - **Saved state (localStorage):** `pnb_progress_v1` = `{ [puzzleId]: { painted: number[], completed: boolean } }`, where the numbers are positions in the SVG's list of paintable paths. Never reorder paths. Also `pnb_hide_painted_numbers`, `pnb_show_progress_bar`, `pnb_zoom_hint_seen`, `pnb_swatch_hint_seen`, and `pnb_cache_*` for offline use.
