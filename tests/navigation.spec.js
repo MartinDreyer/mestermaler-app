@@ -8,6 +8,10 @@ const quiet = { pnb_swatch_hint_seen: '1', pnb_zoom_hint_seen: '1', pnb_booted: 
 function watch() {
   window.__loadedAt = performance.timeOrigin;
   window.__frames = [];
+  // The loader going on and off, to the millisecond: a slow machine draws too few frames to time it by.
+  window.__busy = [];
+  const busy = document.getElementById('busy');
+  if (busy) new MutationObserver(() => { const on = busy.classList.contains('show'); if (on !== !!(window.__busy[window.__busy.length - 1] || {}).on) window.__busy.push({ on, at: performance.now() }); }).observe(busy, { attributes: true, attributeFilter: ['class'] });
   const visible = (sel) => { const el = document.querySelector(sel); return !!el && getComputedStyle(el).visibility === 'visible' && getComputedStyle(el).display !== 'none'; };
   const look = () => {
     const covered = visible('#menuOverlay') || visible('#archiveOverlay') || visible('#aboutOverlay');
@@ -144,8 +148,8 @@ test('taps during a fade: the newest one wins', async ({ page }) => {
 const tap = (page, sel, nth = 0) => page.evaluate(([s, n]) => { const el = document.querySelectorAll(s)[n]; window.__tapped = performance.now(); el.click(); }, [sel, nth]);
 // What the watcher saw from the tap on, with the time counted from it.
 const sinceTap = (page) => page.evaluate(() => window.__frames.filter((f) => f.at >= window.__tapped).map((f) => ({ ...f, at: f.at - window.__tapped })));
-// The stretches in which the loader was up.
-const showings = (frames) => frames.filter((f, i) => f.busyOn && !(frames[i - 1] || {}).busyOn).map((first) => ({ from: first.at, to: (frames.find((f) => f.at > first.at && !f.busyOn) || {}).at }));
+// The stretches in which the loader was up since the tap.
+const showings = (page) => page.evaluate(() => window.__busy.flatMap((b, i) => (b.on && b.at >= window.__tapped ? [{ from: b.at - window.__tapped, to: ((window.__busy[i + 1] || {}).at || Infinity) - window.__tapped }] : [])));
 
 async function hold(page, pattern) {
   const waiting = [];
@@ -156,35 +160,38 @@ async function hold(page, pattern) {
 test('opening a painting: the loader is up within 100 ms, for at least 400 ms, and leaves with the cross-fade', async ({ page }) => {
   await start(page, { adConsent: 'accepted' });
   await page.evaluate(watch);
-  // The lower limits hold in every round. How soon it is seen also depends on how busy the test machine
-  // is, so that has to be met in the quickest round, with a few more tries if needed.
-  const seenAfter = [];
-  let left = 0;
-  for (let round = 1; round <= 3 || (Math.min(...seenAfter) > 100 && round <= 10); round++) {
-    await tap(page, '#menuTodayCard');
+  for (const round of ['new', 'loaded', 'loaded again']) {
+    // On in the tap itself, with a fade in of 50 ms and a fade out as long as the cross-fade.
+    const fade = await page.evaluate(() => {
+      const el = document.getElementById('busy'), ms = () => parseFloat(getComputedStyle(el).transitionDuration) * 1000;
+      const out = ms();
+      window.__tapped = performance.now();
+      document.getElementById('menuTodayCard').click();
+      return { on: el.classList.contains('show'), in: ms(), out };
+    });
+    expect(fade, round).toEqual({ on: true, in: 50, out: 200 });
     await inStudio(page);
     await page.waitForTimeout(400);
     const frames = await sinceTap(page);
-    const up = showings(frames);
-    expect(up, `round ${round}`).toHaveLength(1);
-    seenAfter.push(frames.find((f) => f.loader === 1).at);
-    // In view for at least 400 ms: 380 in full, then the fade.
-    expect(up[0].to, `round ${round}`).toBeGreaterThanOrEqual(380);
-    expect(frames.filter((f) => f.loader > 0).pop().at - up[0].from, `round ${round}`).toBeGreaterThanOrEqual(400);
+    const up = await showings(page);
+    expect(up, round).toHaveLength(1);
+    // In view for at least 400 ms: 380 in full, then the fade of 200.
+    expect(up[0].to, round).toBeGreaterThanOrEqual(379);
+    // Seen within 100 ms (the last tenth of the fade falls between two frames), if this machine draws often enough to tell.
+    const early = [0, ...frames.map((f) => f.at).filter((at) => at < 110)];
+    const keepsUp = early[early.length - 1] >= 75 && early.every((at, i) => !i || at - early[i - 1] <= 40);
+    if (keepsUp) expect(frames.find((f) => f.loader >= 0.9).at, round).toBeLessThanOrEqual(100);
+    test.info().annotations.push({ type: 'loader', description: `${round}: ${keepsUp ? 'timed' : 'machine too slow to time it'}` });
     // While it is up the old screen stays, whole; it leaves as the painting comes.
-    expect(frames.filter((f) => f.busyOn && (!f.home || f.studio)), `round ${round}`).toHaveLength(0);
-    const leaving = frames.filter((f) => !f.busyOn && f.loader > 0);
-    expect(leaving.filter((f) => !f.studio && !f.home), `round ${round}`).toHaveLength(0);
-    if (leaving.some((f) => f.studio && f.fading)) left += 1;
-    expect(frames.filter((f) => !f.covered && !f.canvas), `round ${round}`).toHaveLength(0);
-    expect(new Set(frames.filter((f) => f.loader).map((f) => f.spot)).size, `round ${round}`).toBe(1);
+    expect(frames.filter((f) => f.busyOn && (!f.home || f.studio)), round).toHaveLength(0);
+    expect(frames.filter((f) => !f.busyOn && f.loader > 0 && !f.studio && !f.home), round).toHaveLength(0);
+    expect(frames.filter((f) => !f.covered && !f.canvas), round).toHaveLength(0);
+    expect(new Set(frames.filter((f) => f.loader).map((f) => f.spot)).size, round).toBe(1);
     // Said once.
-    expect(frames.filter((f, i) => f.spoken && f.spoken !== (frames[i - 1] || {}).spoken).map((f) => f.spoken), `round ${round}`).toEqual(['Loading the painting …']);
+    expect(frames.filter((f, i) => f.spoken && f.spoken !== (frames[i - 1] || {}).spoken).map((f) => f.spoken), round).toEqual(['Loading the painting …']);
     await page.locator('#homeBtn').click();
     await expect.poll(() => page.evaluate(() => screen === 'home' && !document.querySelector('#svgWrap > *'))).toBe(true);
   }
-  expect(left).toBeGreaterThan(0); // seen fading together with the screens
-  expect(Math.min(...seenAfter)).toBeLessThanOrEqual(100);
   // Clear of the ad.
   expect(await page.evaluate(() => document.getElementById('busy').getBoundingClientRect().bottom < innerHeight - 90)).toBe(true);
 });
@@ -216,7 +223,7 @@ test('whatever is tapped looks pressed within 100 ms, until its screen has opene
   await check('#menuTodayCard', 'painting');
   await check('#homeBtn', 'home');
   await check('#menuHistoryStrip .menuHistoryItem', 'painting');
-  expect(Math.min(...took)).toBeLessThanOrEqual(100); // the quickest: the test machine may be busy
+  expect(Math.min(...took)).toBeLessThanOrEqual(100); // the quickest of nine: the test machine may be busy
   const slowest = await page.evaluate(() => Math.max(...[...document.querySelectorAll('#menuTodayCard, .menuHistoryItem, #menuArchiveBtn, #homeBtn, #archiveCloseBtn')].flatMap((el) => { el.classList.add('pressed'); const s = [el.querySelector('.frame') || el].flatMap((x) => getComputedStyle(x).transitionDuration.split(',').map(parseFloat)); el.classList.remove('pressed'); return s; })));
   expect(slowest).toBeLessThanOrEqual(0.05);
 });
@@ -234,22 +241,20 @@ test('slow network: one steady loader over the old screen until the painting is 
   await inStudio(page);
   await expect(page.locator('#busy')).toBeHidden();
   const frames = await sinceTap(page);
-  expect(showings(frames)).toHaveLength(1);
+  expect(await showings(page)).toHaveLength(1);
   expect(frames.filter((f) => !f.covered && !f.canvas)).toHaveLength(0);
 });
 
 test('the archive, "Om" and back show the loader only after 300 ms of waiting', async ({ page }) => {
   await start(page);
   await page.evaluate(watch);
-  await tap(page, '#aboutBtn');
-  await page.waitForTimeout(500);
-  await tap(page, '#aboutCloseBtn');
-  await page.waitForTimeout(500);
-  await tap(page, '#menuArchiveBtn');
-  await page.waitForTimeout(500);
-  await tap(page, '#archiveCloseBtn');
-  await page.waitForTimeout(500);
-  expect((await page.evaluate(() => window.__frames)).filter((f) => f.loader || f.busyOn)).toHaveLength(0);
+  for (const [sel, to] of [['#aboutBtn', 'about'], ['#aboutCloseBtn', 'home'], ['#menuArchiveBtn', 'archive'], ['#archiveCloseBtn', 'home']]) {
+    await tap(page, sel);
+    await expect.poll(() => page.evaluate(() => screen)).toBe(to);
+    await page.waitForTimeout(500);
+    // Nothing, unless this machine really needed more than 300 ms.
+    expect((await showings(page)).filter((up) => up.from < 299), sel).toHaveLength(0);
+  }
   // The list has to be fetched again, slowly.
   const release = await hold(page, '**/rest/v1/rotation_schedule**');
   await page.evaluate(() => { homeData = null; });
@@ -258,10 +263,10 @@ test('the archive, "Om" and back show the loader only after 300 ms of waiting', 
   release();
   await expect.poll(() => page.evaluate(() => screen)).toBe('archive');
   await page.waitForTimeout(300);
-  const up = showings(await sinceTap(page));
+  const up = await showings(page);
   expect(up).toHaveLength(1);
-  expect(up[0].from).toBeGreaterThanOrEqual(295);
-  expect(up[0].to - up[0].from).toBeGreaterThanOrEqual(340); // 380, measured between two frames
+  expect(up[0].from).toBeGreaterThanOrEqual(299);
+  expect(up[0].to - up[0].from).toBeGreaterThanOrEqual(370); // 380, less what it takes to notice
 });
 
 test('a quick second tap: the newest painting opens, and the loader neither restarts nor flickers', async ({ page }) => {
@@ -278,7 +283,7 @@ test('a quick second tap: the newest painting opens, and the loader neither rest
     await page.waitForTimeout(400);
     expect(await page.evaluate(() => visit.puzzleId), `${pause} ms`).toBe(PUZZLES[1]);
     const frames = await sinceTap(page);
-    expect(showings(frames), `${pause} ms`).toHaveLength(1);
+    expect(await showings(page), `${pause} ms`).toHaveLength(1);
     const full = frames.findIndex((f) => f.loader === 1);
     expect(frames.slice(full).filter((f) => f.busyOn && f.loader !== 1), `${pause} ms`).toHaveLength(0);
     await page.locator('#homeBtn').click();
@@ -302,9 +307,9 @@ test('a painting that cannot be fetched leaves the old screen in place, and Try 
   await expect(page.locator('#offlineOverlay')).toBeVisible();
   await expect(page.locator('#busy')).toBeHidden();
   await expect(page.locator('.pressed')).toHaveCount(0);
-  const up = showings(await sinceTap(page));
+  const up = await showings(page);
   expect(up).toHaveLength(1);
-  expect(up[0].to - up[0].from).toBeGreaterThanOrEqual(340); // 380, measured between two frames
+  expect(up[0].to).toBeGreaterThanOrEqual(379);
   await page.locator('#offlineCloseBtn').click();
   await expect(page.locator('#menuTodayCard')).toBeVisible();
   await page.locator('#menuTodayCard').click();
