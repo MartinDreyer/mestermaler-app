@@ -8,6 +8,10 @@ const quiet = { pnb_swatch_hint_seen: '1', pnb_zoom_hint_seen: '1', pnb_booted: 
 function watch() {
   window.__loadedAt = performance.timeOrigin;
   window.__frames = [];
+  // Every cross-fade started: a slow machine may not draw a single frame of one.
+  window.__fades = [];
+  const { animate } = Element.prototype;
+  Element.prototype.animate = function (...a) { window.__fades.push({ id: this.id, ms: a[1].duration }); return animate.apply(this, a); };
   // The loader going on and off, to the millisecond: a slow machine draws too few frames to time it by.
   window.__busy = [];
   const busy = document.getElementById('busy');
@@ -77,7 +81,8 @@ test('home > archive > painting > back > another painting > back: one document, 
   expect(frames.filter((f) => f.splash)).toHaveLength(0);
   // Never an empty wall: whenever no screen covers the studio, or one is fading over it, the canvas is there.
   expect(frames.filter((f) => (!f.covered || f.fading) && !f.canvas)).toHaveLength(0);
-  expect(frames.some((f) => f.fading)).toBe(true);
+  // One short cross-fade for each of the four moves.
+  expect(await page.evaluate(() => window.__fades)).toEqual(Array(4).fill({ id: 'archiveOverlay', ms: 200 }));
   // One size from the first frame that can be seen to the last.
   expect([...new Set(sizes)]).toHaveLength(1);
   expect([...new Set(frames.filter((f) => !f.covered || f.fading).map((f) => f.canvas))]).toEqual([sizes[0]]);
